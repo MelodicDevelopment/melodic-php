@@ -307,4 +307,67 @@ final class CorsMiddlewareTest extends TestCase
         $this->assertArrayNotHasKey('Access-Control-Allow-Headers', $actual->getHeaders());
         $this->assertArrayNotHasKey('Access-Control-Max-Age', $actual->getHeaders());
     }
+
+    public function testExposedHeadersOmittedByDefault(): void
+    {
+        $middleware = new CorsMiddleware();
+
+        $response = $middleware->process($this->makeRequest(origin: 'https://example.com'), $this->makeHandler());
+
+        $this->assertArrayNotHasKey('Access-Control-Expose-Headers', $response->getHeaders());
+    }
+
+    public function testExposedHeadersOmittedWhenEmpty(): void
+    {
+        $middleware = new CorsMiddleware(['exposedHeaders' => []]);
+
+        $response = $middleware->process($this->makeRequest(origin: 'https://example.com'), $this->makeHandler());
+
+        $this->assertArrayNotHasKey('Access-Control-Expose-Headers', $response->getHeaders());
+    }
+
+    public function testExposedHeadersSentOnActualResponse(): void
+    {
+        $middleware = new CorsMiddleware([
+            'allowedOrigins' => ['https://example.com'],
+            'exposedHeaders' => ['X-Total-Count', 'Content-Disposition'],
+        ]);
+
+        $response = $middleware->process($this->makeRequest(origin: 'https://example.com'), $this->makeHandler());
+
+        $headers = $response->getHeaders();
+        $this->assertSame('https://example.com', $headers['Access-Control-Allow-Origin']);
+        $this->assertSame('X-Total-Count, Content-Disposition', $headers['Access-Control-Expose-Headers']);
+    }
+
+    public function testExposedHeadersNotSentOnPreflight(): void
+    {
+        $middleware = new CorsMiddleware(['exposedHeaders' => ['X-Total-Count']]);
+
+        $response = $middleware->process($this->makeRequest('OPTIONS', '/', 'https://example.com'), $this->makeHandler());
+
+        $this->assertSame(204, $response->getStatusCode());
+        $this->assertArrayNotHasKey('Access-Control-Expose-Headers', $response->getHeaders());
+    }
+
+    public function testExposedHeadersNotSentForDisallowedOrigin(): void
+    {
+        $middleware = new CorsMiddleware([
+            'allowedOrigins' => ['https://example.com'],
+            'exposedHeaders' => ['X-Total-Count'],
+        ]);
+
+        $response = $middleware->process($this->makeRequest(origin: 'https://evil.com'), $this->makeHandler());
+
+        $this->assertArrayNotHasKey('Access-Control-Expose-Headers', $response->getHeaders());
+    }
+
+    public function testExposedHeadersAddedWhenDecoratingErrorResponse(): void
+    {
+        $middleware = new CorsMiddleware(['exposedHeaders' => ['X-Request-Id']]);
+
+        $response = $middleware->decorate($this->makeRequest(origin: 'https://example.com'), new Response(500, 'error'));
+
+        $this->assertSame('X-Request-Id', $response->getHeaders()['Access-Control-Expose-Headers']);
+    }
 }

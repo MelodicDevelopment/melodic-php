@@ -16,6 +16,8 @@ class CorsMiddleware implements MiddlewareInterface, ResponseDecoratorInterface
     private readonly array $allowedMethods;
     /** @var string[] */
     private readonly array $allowedHeaders;
+    /** @var string[] */
+    private readonly array $exposedHeaders;
     private readonly int $maxAge;
     private readonly bool $allowCredentials;
 
@@ -25,6 +27,7 @@ class CorsMiddleware implements MiddlewareInterface, ResponseDecoratorInterface
         $this->allowedOrigins = $config['allowedOrigins'] ?? ['*'];
         $this->allowedMethods = $config['allowedMethods'] ?? ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'];
         $this->allowedHeaders = $config['allowedHeaders'] ?? ['Content-Type', 'Authorization'];
+        $this->exposedHeaders = $config['exposedHeaders'] ?? [];
         $this->maxAge = $config['maxAge'] ?? 86400;
         $this->allowCredentials = $config['allowCredentials'] ?? false;
     }
@@ -70,6 +73,10 @@ class CorsMiddleware implements MiddlewareInterface, ResponseDecoratorInterface
                 ->withHeader('Access-Control-Allow-Methods', implode(', ', $this->allowedMethods))
                 ->withHeader('Access-Control-Allow-Headers', implode(', ', $this->allowedHeaders))
                 ->withHeader('Access-Control-Max-Age', (string) $this->maxAge);
+        } elseif ($this->exposedHeaders !== []) {
+            // Expose-Headers is the actual-response counterpart: it lets
+            // browser scripts read response headers beyond the safelisted set.
+            $response = $response->withHeader('Access-Control-Expose-Headers', implode(', ', $this->exposedHeaders));
         }
 
         if ($this->allowCredentials && $matchedOrigin !== '*') {

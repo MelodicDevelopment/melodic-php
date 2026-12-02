@@ -4,6 +4,17 @@ All notable changes to the Melodic PHP framework are documented here. The format
 is based on [Keep a Changelog](https://keepachangelog.com/), and this project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [4.1.1] — CORS exposed headers
+
+Backwards compatible with 4.1.0.
+
+### Added
+
+- **`CorsMiddleware`**: `exposedHeaders` config option (default `[]`). When
+  non-empty, actual (non-preflight) responses — including error responses
+  decorated via `ResponseDecoratorInterface` — carry
+  `Access-Control-Expose-Headers` with those values.
+
 ## [4.1.0] — Review fixes and parity features
 
 Backwards compatible with 4.0. Nothing was removed; a few leftovers are

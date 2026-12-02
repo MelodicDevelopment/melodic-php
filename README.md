@@ -2,7 +2,7 @@
 
 A modern PHP 8.2+ framework with CQRS data patterns, JWT authentication (local, OIDC, and OAuth2 providers), and a PSR-15-style middleware pipeline. Uses a layered architecture: **Controller → Service → Query/Command**.
 
-Current version: **4.1.0** (`Melodic\Framework::VERSION`, Composer package `melodicdev/framework`).
+Current version: **4.1.1** (`Melodic\Framework::VERSION`, Composer package `melodicdev/framework`).
 
 - Building an application with Melodic? Read [MELODIC_PHP.md](MELODIC_PHP.md) — the usage reference for consumer projects. It ships inside the Composer package (`vendor/melodicdev/framework/MELODIC_PHP.md`), so it always matches the installed version and can be imported into your project's `CLAUDE.md`.
 - What's new in 4.1 (backwards compatible with 4.0): see [CHANGELOG.md](CHANGELOG.md).
@@ -925,12 +925,13 @@ $app->addMiddleware(new CorsMiddleware([
     'allowedOrigins' => ['https://example.com', 'https://*.example.com'],
     'allowedMethods' => ['GET', 'POST', 'PUT', 'DELETE'],
     'allowedHeaders' => ['Content-Type', 'Authorization'],
+    'exposedHeaders' => ['X-Total-Count'],
     'maxAge' => 3600,
     'allowCredentials' => true,
 ]));
 ```
 
-Defaults: `allowedOrigins` `['*']`, `allowedMethods` `GET, POST, PUT, DELETE, PATCH, OPTIONS`, `allowedHeaders` `Content-Type, Authorization`, `maxAge` `86400`, `allowCredentials` `false`. A `*` in an origin matches one or more subdomain levels. `Allow-Methods`, `Allow-Headers`, and `Max-Age` are sent only on preflight responses; requests from origins that are not allowed proceed without CORS headers.
+Defaults: `allowedOrigins` `['*']`, `allowedMethods` `GET, POST, PUT, DELETE, PATCH, OPTIONS`, `allowedHeaders` `Content-Type, Authorization`, `exposedHeaders` `[]`, `maxAge` `86400`, `allowCredentials` `false`. A `*` in an origin matches one or more subdomain levels. `Allow-Methods`, `Allow-Headers`, and `Max-Age` are sent only on preflight responses; `Access-Control-Expose-Headers` (when `exposedHeaders` is non-empty) only on actual responses; requests from origins that are not allowed proceed without CORS headers.
 
 **JsonBodyParserMiddleware** — Parses `application/json` request bodies so they are available via `$request->body()`. Malformed JSON returns a 400:
 

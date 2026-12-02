@@ -1,6 +1,6 @@
 # Using the Melodic PHP Framework
 
-> **Framework version:** 4.1.0 · **PHP:** 8.2+ · **Package:** `melodicdev/framework` · **License:** MIT
+> **Framework version:** 4.1.1 · **PHP:** 8.2+ · **Package:** `melodicdev/framework` · **License:** MIT
 
 This is the reference for **projects that are built with Melodic**. It ships
 inside the Composer package, so it always matches the installed version:
@@ -12,7 +12,7 @@ vendor/melodicdev/framework/MELODIC_PHP.md
 It tells you — or the AI assistant working in your repository — how an
 application is meant to be structured, which framework APIs to reach for, and
 which mistakes to avoid. Every signature and behaviour described here was
-checked against the 4.1.0 source; where this file and an older tutorial or
+checked against the 4.1.1 source; where this file and an older tutorial or
 blog post disagree, this file is right.
 
 **Point your project at it.** In your project's `CLAUDE.md` (or equivalent
@@ -1314,7 +1314,7 @@ Built in:
 | Class | Constructor | Notes |
 |---|---|---|
 | `Http\Middleware\JsonBodyParserMiddleware` | — | Decodes `application/json` bodies into `$request->body()`; malformed JSON → 400. **Required for JSON APIs** |
-| `Http\Middleware\CorsMiddleware` | `array $config` | Keys `allowedOrigins` (`*`, exact, or `https://*.example.com`), `allowedMethods`, `allowedHeaders`, `maxAge`, `allowCredentials`. Answers `OPTIONS` preflights itself |
+| `Http\Middleware\CorsMiddleware` | `array $config` | Keys `allowedOrigins` (`*`, exact, or `https://*.example.com`), `allowedMethods`, `allowedHeaders`, `exposedHeaders` (default `[]`; when set, sent as `Access-Control-Expose-Headers` on actual, non-preflight responses so browser scripts can read them), `maxAge`, `allowCredentials`. Answers `OPTIONS` preflights itself |
 | `Http\Middleware\SecurityHeadersMiddleware` | `array $config = []` | `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy` by default; opt-in `hsts`, `contentSecurityPolicy`, `permissionsPolicy`. Never overwrites a header you set |
 | `Http\Middleware\RateLimitMiddleware` | `CacheInterface $cache, int $maxAttempts = 60, int $windowSeconds = 60, array $paths = [], array $methods = [], ?callable $keyResolver = null` | Fixed window per client IP; 429 with `Retry-After`. Behind a proxy pass a `$keyResolver` |
 | `Security\CsrfMiddleware` and the auth middleware | via the container | [Section 11](#11-authentication-and-authorization) |

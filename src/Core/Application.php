@@ -17,8 +17,8 @@ use Melodic\Http\Response;
 use Melodic\Http\Exception\HttpException;
 use Melodic\Http\Exception\NotFoundException;
 use Melodic\Http\HttpMethod;
+use Melodic\Log\ErrorLogLogger;
 use Melodic\Log\LoggerInterface;
-use Melodic\Log\NullLogger;
 use Melodic\Routing\Router;
 use Melodic\Routing\RoutingMiddleware;
 use Melodic\View\ViewEngine;
@@ -203,7 +203,7 @@ class Application
             $this->container->singleton(ExceptionHandler::class, function (Container $c) use ($debug) {
                 $logger = $c->has(LoggerInterface::class)
                     ? $c->get(LoggerInterface::class)
-                    : new NullLogger();
+                    : new ErrorLogLogger();
                 $handler = new ExceptionHandler($logger);
                 $handler->setDebug($debug);
                 return $handler;
@@ -228,6 +228,7 @@ class Application
     public function handle(Request $request): Response
     {
         $this->boot();
+        $request = $this->applyTrustedProxies($request);
 
         /** @var ExceptionHandler $exceptionHandler */
         $exceptionHandler = $this->container->get(ExceptionHandler::class);
@@ -293,6 +294,23 @@ class Application
         return $pipeline->handle($request);
     }
 
+    /**
+     * `app.trustedProxies`: a list of addresses / CIDR ranges, or one
+     * comma-separated string (so it can come from an environment variable).
+     */
+    private function applyTrustedProxies(Request $request): Request
+    {
+        $proxies = $this->configuration->get('app.trustedProxies', []);
+
+        if (is_string($proxies)) {
+            $proxies = explode(',', $proxies);
+        }
+
+        return is_array($proxies) && $proxies !== []
+            ? $request->withTrustedProxies(array_values(array_filter($proxies, is_string(...))))
+            : $request;
+    }
+
     public function run(?Request $request = null): void
     {
         $debug = (bool) $this->configuration->get('app.debug', false);
@@ -317,16 +335,18 @@ class Application
             ] + $_SERVER);
 
             try {
-                /** @var ExceptionHandler $exceptionHandler */
-                $exceptionHandler = $this->booted ? $this->container->get(ExceptionHandler::class) : null;
+                $response = $this->booted
+                    ? $this->container->get(ExceptionHandler::class)->handle($e, $request)
+                    : null;
             } catch (\Throwable) {
-                $exceptionHandler = null;
+                $response = null;
             }
 
-            if ($exceptionHandler !== null) {
-                $response = $exceptionHandler->handle($e, $request);
+            if ($response !== null) {
                 $response->send($request->method() !== HttpMethod::HEAD);
             } else {
+                // Nothing else has recorded this failure.
+                error_log('Melodic: unhandled ' . $e);
                 http_response_code(500);
                 header('Content-Type: text/plain; charset=UTF-8');
 

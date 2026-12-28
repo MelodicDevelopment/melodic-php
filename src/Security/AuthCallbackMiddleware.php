@@ -12,6 +12,7 @@ use Melodic\Http\Middleware\RequestHandlerInterface;
 use Melodic\Http\RedirectResponse;
 use Melodic\Http\Request;
 use Melodic\Http\Response;
+use Melodic\Log\LoggerInterface;
 
 class AuthCallbackMiddleware implements MiddlewareInterface
 {
@@ -25,6 +26,7 @@ class AuthCallbackMiddleware implements MiddlewareInterface
         private readonly SessionManager $session,
         private readonly AuthLoginRendererInterface $loginRenderer,
         private readonly ?RefreshTokenConfig $refreshTokenConfig = null,
+        private readonly ?LoggerInterface $logger = null,
     ) {
         $this->csrf = new CsrfToken($this->session);
     }
@@ -107,11 +109,22 @@ class AuthCallbackMiddleware implements MiddlewareInterface
 
         $provider = $this->registry->get($providerName);
 
-        // Validate CSRF token on POST requests to local auth providers
-        if ($request->method() === HttpMethod::POST && $provider->getType() === AuthProviderType::Local) {
-            $submittedToken = (string) $request->body('csrf_token', '');
+        $isLocal = $provider->getType() === AuthProviderType::Local;
 
-            if ($submittedToken === '' || !$this->csrf->validate($submittedToken)) {
+        // The local form is a CSRF-protected POST. Any other method must not
+        // reach the authenticator: a JSON body would bypass the token check.
+        if ($isLocal) {
+            if (in_array($request->method(), [HttpMethod::GET, HttpMethod::HEAD], true)) {
+                return new RedirectResponse($this->config->loginPath);
+            }
+
+            if ($request->method() !== HttpMethod::POST) {
+                throw MethodNotAllowedException::forMethods(['POST']);
+            }
+
+            $submittedToken = $request->body('csrf_token');
+
+            if (!is_string($submittedToken) || $submittedToken === '' || !$this->csrf->validate($submittedToken)) {
                 return $this->loginErrorRedirect('Invalid or expired form submission. Please try again.');
             }
         }
@@ -119,7 +132,19 @@ class AuthCallbackMiddleware implements MiddlewareInterface
         try {
             $result = $provider->handleCallback($request, $this->session);
         } catch (SecurityException $e) {
-            return $this->loginErrorRedirect($e->getMessage());
+            $this->logger?->warning('Login via {provider} failed: {reason}', [
+                'provider' => $providerName,
+                'reason' => $e->getMessage(),
+            ]);
+
+            // A LocalAuthenticatorInterface writes its message for the user.
+            // External provider failures carry internal detail (endpoint URLs,
+            // file paths, token errors), so those stay in the log.
+            $error = $request->query('error');
+
+            return $this->loginErrorRedirect(
+                $isLocal ? $e->getMessage() : OAuthClient::callbackErrorMessage(is_string($error) ? $error : ''),
+            );
         }
 
         // Regenerate session ID after successful authentication to prevent session
@@ -151,9 +176,9 @@ class AuthCallbackMiddleware implements MiddlewareInterface
             throw MethodNotAllowedException::forMethods(['POST']);
         }
 
-        $submittedToken = (string) $request->body('csrf_token', '');
+        $submittedToken = $request->body('csrf_token');
 
-        if ($submittedToken === '' || !$this->csrf->validate($submittedToken)) {
+        if (!is_string($submittedToken) || $submittedToken === '' || !$this->csrf->validate($submittedToken)) {
             throw HttpException::forbidden('Invalid or expired logout request.');
         }
 

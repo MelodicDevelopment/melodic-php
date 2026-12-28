@@ -63,21 +63,31 @@ $env = $app->config('app.environment');  // same thing
 ```json
 {
     "app": {
-        "debug": true
+        "debug": false
     },
     "database": {
         "dsn": "sqlite:storage/database.sqlite"
     },
     "cors": {
         "allowedOrigins": ["*"],
-        "allowedMethods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        "allowedMethods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         "allowedHeaders": ["Content-Type", "Authorization"],
         "maxAge": 3600
     }
 }
 ```
 
-This is the `config.json` that `make:project` generates. The scaffolded `public/index.php` passes the `cors` section to `CorsMiddleware`; `database` is a conventional place for your own connection settings — the framework does not read it or create a database connection for you.
+This is the `config.json` that `make:project` generates. Debug output is off here and on only in the generated, gitignored `config.dev.json`, so a server where `APP_ENV` is unset does not serve stack traces. The scaffolded `public/index.php` passes the `cors` section to `CorsMiddleware`; `database` is a conventional place for your own connection settings — the framework does not read it or create a database connection for you.
+
+### Behind a Load Balancer or Reverse Proxy
+
+Since 4.2, list the proxies in front of the application and `Request::ip()`, `isSecure()` and `scheme()` report the real client (which rate limiting and HSTS depend on):
+
+```json
+{ "app": { "trustedProxies": ["10.0.0.0/8", "2001:db8::/32"] } }
+```
+
+A comma-separated string works too: `"trustedProxies": "${TRUSTED_PROXIES:-}"`. `X-Forwarded-For` is read right to left, skipping trusted addresses, so entries a client adds itself are not believed. From any other peer both headers are ignored. Make sure the proxy sets `X-Forwarded-Proto` itself rather than passing on the client's. `X-Forwarded-Host` is never used.
 
 ### Environment Override (`config/config.qa.json`)
 

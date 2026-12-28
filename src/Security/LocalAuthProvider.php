@@ -38,10 +38,10 @@ class LocalAuthProvider implements AuthProviderInterface
 
     public function handleCallback(Request $request, SessionManager $session): AuthResult
     {
-        $username = (string) $request->body('username', '');
-        $password = (string) $request->body('password', '');
+        $username = $request->body('username');
+        $password = $request->body('password');
 
-        if ($username === '' || $password === '') {
+        if (!is_string($username) || !is_string($password) || $username === '' || $password === '') {
             throw new SecurityException('Username and password are required.');
         }
 

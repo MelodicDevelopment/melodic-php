@@ -63,7 +63,7 @@ class ExceptionHandler
         // A ValidationException thrown by application code gets the same
         // body shape as automatic model-binding validation failures.
         if ($exception instanceof ValidationException) {
-            return new JsonResponse($exception->result->errors, $statusCode);
+            return new JsonResponse($exception->result->errors, $statusCode, flags: JSON_INVALID_UTF8_SUBSTITUTE);
         }
 
         $message = $this->resolveMessage($exception, $statusCode);
@@ -155,13 +155,11 @@ class ExceptionHandler
 
     private function isJsonRequest(Request $request): bool
     {
-        $accept = $request->header('Accept') ?? '';
-        $contentType = $request->header('Content-Type') ?? '';
         $path = $request->path();
 
         // Segment-boundary match: /api and /api/... are API paths, /apiary is not.
-        return str_contains($accept, 'application/json')
-            || str_contains($contentType, 'application/json')
+        return $request->wantsJson()
+            || $request->isJson()
             || $path === '/api'
             || str_starts_with($path, '/api/');
     }
@@ -177,19 +175,20 @@ class ExceptionHandler
             $data['trace'] = explode("\n", $e->getTraceAsString());
         }
 
-        return new JsonResponse($data, $statusCode);
+        // Messages can quote user input; bad UTF-8 must not make the handler throw.
+        return new JsonResponse($data, $statusCode, flags: JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     private function buildHtmlResponse(\Throwable $e, int $statusCode, string $message): Response
     {
-        $title = htmlspecialchars("{$statusCode} — {$this->defaultStatusMessage($statusCode)}", ENT_QUOTES, 'UTF-8');
-        $safeMessage = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
+        $title = htmlspecialchars("{$statusCode} — {$this->defaultStatusMessage($statusCode)}", ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $safeMessage = htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         $debugHtml = '';
         if ($this->debug) {
-            $exceptionClass = htmlspecialchars(get_class($e), ENT_QUOTES, 'UTF-8');
-            $file = htmlspecialchars("{$e->getFile()}:{$e->getLine()}", ENT_QUOTES, 'UTF-8');
-            $trace = htmlspecialchars($e->getTraceAsString(), ENT_QUOTES, 'UTF-8');
+            $exceptionClass = htmlspecialchars(get_class($e), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $file = htmlspecialchars("{$e->getFile()}:{$e->getLine()}", ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $trace = htmlspecialchars($e->getTraceAsString(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
             $debugHtml = <<<HTML
                 <div style="margin-top: 2rem; padding: 1.5rem; background: #1e1e2e; border-radius: 8px; text-align: left;">

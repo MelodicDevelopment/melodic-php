@@ -9,6 +9,9 @@ class FileCache implements CacheInterface
     /** File extension used for cache entries so clear() only touches our files. */
     private const EXTENSION = '.cache';
 
+    /** One set() in this many also sweeps expired entries. */
+    private const PRUNE_ODDS = 1000;
+
     public function __construct(
         private readonly string $cacheDir
     ) {
@@ -56,23 +59,62 @@ class FileCache implements CacheInterface
             'expires' => $ttl !== null ? time() + $ttl : null,
         ];
 
-        return $this->writeAtomic($this->path($key), serialize($entry));
+        if (random_int(1, self::PRUNE_ODDS) === 1) {
+            $this->prune();
+        }
+
+        return $this->writeAtomic($this->path($key), serialize($entry), $entry['expires']);
     }
 
     public function delete(string $key): bool
     {
         $path = $this->path($key);
 
-        if (file_exists($path)) {
-            return unlink($path);
+        // Another process may delete the file between the check and the unlink.
+        if (!is_file($path) || @unlink($path)) {
+            return true;
         }
 
-        return true;
+        clearstatcache(true, $path);
+
+        return !file_exists($path);
     }
 
     public function has(string $key): bool
     {
         return $this->readEntry($this->path($key)) !== null;
+    }
+
+    /**
+     * Delete expired entries, including those nobody reads again (such as one
+     * rate-limit counter per client). set() does this occasionally; call it
+     * from a scheduled job to keep request latency even.
+     *
+     * @return int Number of entries deleted.
+     */
+    public function prune(): int
+    {
+        $deleted = 0;
+
+        foreach (glob($this->cacheDir . '/*' . self::EXTENSION) ?: [] as $file) {
+            // An entry with a TTL carries its expiry as the file's mtime, so
+            // live ones are skipped without being read.
+            $mtime = @filemtime($file);
+
+            if ($mtime === false || $mtime > time()) {
+                continue;
+            }
+
+            $contents = @file_get_contents($file);
+            $entry = $contents !== false ? @unserialize($contents, ['allowed_classes' => false]) : null;
+            $expires = is_array($entry) ? ($entry['expires'] ?? null) : null;
+
+            if (is_int($expires) && $expires <= time() && @unlink($file)) {
+                $deleted++;
+            }
+        }
+
+        return $deleted;
     }
 
     public function clear(): bool
@@ -86,9 +128,7 @@ class FileCache implements CacheInterface
         }
 
         foreach ([...$entries, ...$orphans] as $file) {
-            if (is_file($file)) {
-                unlink($file);
-            }
+            @unlink($file);
         }
 
         return true;
@@ -106,7 +146,7 @@ class FileCache implements CacheInterface
             return null;
         }
 
-        $contents = file_get_contents($path);
+        $contents = @file_get_contents($path);
 
         if ($contents === false) {
             return null;
@@ -119,13 +159,13 @@ class FileCache implements CacheInterface
         // Guard against a partially-written file or a corrupt payload: a valid
         // entry is always an array carrying both 'value' and 'expires'.
         if (!is_array($entry) || !array_key_exists('value', $entry) || !array_key_exists('expires', $entry)) {
-            unlink($path);
+            @unlink($path);
 
             return null;
         }
 
         if ($entry['expires'] !== null && $entry['expires'] <= time()) {
-            unlink($path);
+            @unlink($path);
 
             return null;
         }
@@ -137,9 +177,9 @@ class FileCache implements CacheInterface
      * Write the payload to a temp file then atomically rename it into place, so
      * a concurrent reader never observes a half-written cache file.
      */
-    private function writeAtomic(string $path, string $contents): bool
+    private function writeAtomic(string $path, string $contents, ?int $expires): bool
     {
-        $tmp = $path . '.' . getmypid() . '.tmp';
+        $tmp = $path . '.' . getmypid() . bin2hex(random_bytes(4)) . '.tmp';
 
         if (file_put_contents($tmp, $contents, LOCK_EX) === false) {
             return false;
@@ -152,6 +192,10 @@ class FileCache implements CacheInterface
             @unlink($tmp);
 
             return false;
+        }
+
+        if ($expires !== null) {
+            @touch($tmp, $expires);
         }
 
         if (!rename($tmp, $path)) {

@@ -187,12 +187,12 @@ Creates a new project in `./<name>/` and fails if that directory already exists.
 
 Generated files:
 
-- `composer.json` — requires `melodicdev/framework` at `^{major}.{minor}` of the framework version that ran the command (e.g. `^4.1`)
-- `config/config.json`, `config/config.qa.json`, `config/config.pd.json` — see [Configuration](configuration.md)
+- `composer.json` — requires `melodicdev/framework` at `^{major}.{minor}` of the framework version that ran the command (e.g. `^4.2`)
+- `config/config.json`, `config/config.qa.json`, `config/config.pd.json`, and a gitignored `config/config.dev.json` with `app.debug` on — see [Configuration](configuration.md)
 - `public/index.php`, `public/.htaccess`
 - `bin/console` — executable, with no commands registered (it contains a commented-out example that registers the migration commands)
 - `src/Providers/AppServiceProvider.php`
-- `.gitignore` — ignores `vendor/`, `storage/cache/*`, `storage/logs/*`, `config/config.dev.json`, `.env`
+- `.gitignore` — ignores `vendor/`, `storage/cache/*`, `storage/logs/*`, `storage/*.sqlite`, `config/config.dev.json`, `.env`
 - empty `src/Controllers`, `src/Services`, `src/DTO`, `src/Data`, `src/Middleware`, `storage/cache`, `storage/logs`, and `tests` directories (each with a `.gitkeep`)
 - `full` and `mvc` only: `src/Controllers/HomeController.php`, `views/layouts/main.phtml`, `views/home/index.phtml`
 
@@ -206,7 +206,7 @@ vendor/bin/melodic make:entity BlogPost
 vendor/bin/melodic make:entity blog-post     # → BlogPost
 ```
 
-Generates a CQRS skeleton for one entity. Run it from the project root: it reads `composer.json` in the current directory and uses the **first** PSR-4 autoload entry for the namespace and source directory. It takes the entity name and no other options.
+Generates a CQRS skeleton for one entity. Run it from the project root: it reads `composer.json` in the current directory and uses the **first** PSR-4 autoload entry for the namespace and source directory. It takes the entity name and, since 4.2, optional [field definitions](#fields).
 
 For `make:entity Church` in a project whose PSR-4 root is `App\` → `src/`, eight files are written:
 
@@ -221,12 +221,20 @@ For `make:entity Church` in a project whose PSR-4 root is `App\` → `src/`, eig
 | `src/Services/ChurchService.php` | `getAll()`, `getById()`, `create()`, `update()`, `delete()` |
 | `src/Controllers/ChurchController.php` | `ApiController` with `index`, `show`, `store`, `update`, `destroy` |
 
+#### Fields
+
+```bash
+vendor/bin/melodic make:entity Product name:string price:float 'soldAt:datetime?'
+```
+
+With fields, the write path is complete: `ProductModel` gets the properties, `CreateProductRequest` (non-nullable fields `#[Required]`) and `UpdateProductRequest` (partial update) are added, the commands contain real SQL, and the controller actions take the request DTOs. Types are `string`, `int`, `float`, `bool` and `datetime` (`\DateTimeImmutable`); a trailing `?` makes a field nullable (quote it: zsh expands a bare `?`). Column names equal field names, unquoted — avoid SQL keywords such as `order`. `id` is always generated. The migration is still yours to write.
+
 Things to know:
 
 - **Existing files are never overwritten.** Each one is reported as `skip`, and the command still exits `0`.
 - **Naming.** The name is converted to PascalCase: it is split on dashes, underscores, and spaces, and each word is capitalised. A word that is already mixed-case keeps its inner capitals, while an all-lower or all-upper word is normalised — `BlogPost`, `blog-post`, `blog_post`, and `"blog post"` all give `BlogPost`, and `USER` gives `User`.
 - **Table name.** The entity name is pluralised with simple English rules and snake-cased: `Church` → `churches`, `Category` → `categories`, `blog-post` → `blog_posts`. Adjust the SQL if your table is named differently.
-- **Finish the write path.** The create and update commands contain `/* column */` placeholders, and the generated service and controller do not pass any request data to them. Add your columns, constructor parameters, and model properties before using `store`/`update`.
+- **Finish the write path** when you gave no fields. The create and update commands contain `/* column */` placeholders, and the generated service and controller do not pass any request data to them. Add your columns, constructor parameters, and model properties before using `store`/`update`.
 - **Nothing is registered for you.** Add the route yourself — the controller's action names match `apiResource()`:
 
   ```php
@@ -267,7 +275,7 @@ $console->register(new MakeMigrationCommand(__DIR__ . '/../migrations'));
 |---|---|
 | `make:migration <name>` | Create `{YmdHis}_{name}.sql` in the migrations directory (default `./migrations` when no directory is passed to the constructor). The name must start with a letter and may contain letters, digits, dashes, and underscores. |
 | `migrate` | Apply every migration that has not run yet, oldest first. |
-| `migrate:rollback [--steps=N]` | Undo the most recently applied migration (or the last `N`). Fails if a migration has no `-- @down` section or the section is empty (as `make:migration` leaves it). |
+| `migrate:rollback [--steps=N]` | Undo the most recently applied migration (or the last `N`), by time applied. Fails if a migration has no `-- @down` section or the section is empty (as `make:migration` leaves it). |
 | `migrate:status` | Table of all migrations and whether/when each was applied. |
 
 A migration file holds the forward SQL, optionally followed by a `-- @down` line and the SQL that undoes it. Statements are split on a `;` at the end of a line. `migrate` and `migrate:rollback` print the error and exit `1` if a statement fails; most databases auto-commit DDL, so a migration that fails part-way is not rolled back.

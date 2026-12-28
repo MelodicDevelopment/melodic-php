@@ -73,8 +73,11 @@ class Migrator
      */
     public function rollback(int $steps = 1): array
     {
-        $appliedNames = array_keys($this->appliedMigrations());
-        rsort($appliedNames);
+        // By time applied, then name: a migration merged late, with an older
+        // timestamp than one already applied, is still the newest to undo.
+        $applied = $this->appliedMigrations();
+        $appliedNames = array_map(strval(...), array_keys($applied));
+        usort($appliedNames, fn(string $a, string $b): int => [$applied[$b], $b] <=> [$applied[$a], $a]);
 
         $rolledBack = [];
 
@@ -105,8 +108,8 @@ class Migrator
     public function status(): array
     {
         $applied = $this->appliedMigrations();
-        $names = array_unique(array_merge($this->availableMigrations(), array_keys($applied)));
-        sort($names);
+        $names = array_unique(array_merge($this->availableMigrations(), array_map(strval(...), array_keys($applied))));
+        sort($names, SORT_STRING);
 
         return array_map(
             fn(string $name): array => [
@@ -133,7 +136,7 @@ class Migrator
         return $names;
     }
 
-    /** @return array<string, string> name → applied_at */
+    /** @return array<string, string> name → applied_at (an all-digit name becomes an int key) */
     private function appliedMigrations(): array
     {
         $this->context->command(

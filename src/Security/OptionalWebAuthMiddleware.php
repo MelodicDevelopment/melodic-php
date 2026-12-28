@@ -19,7 +19,8 @@ class OptionalWebAuthMiddleware implements MiddlewareInterface
 
     public function process(Request $request, RequestHandlerInterface $handler): Response
     {
-        $token = $request->cookie($this->config->cookieName);
+        // auth.web.enabled = false: everyone is anonymous, as in WebAuthenticationMiddleware.
+        $token = $this->config->webAuthEnabled ? $request->cookie($this->config->cookieName) : null;
 
         if ($token !== null && is_string($token) && $token !== '') {
             try {

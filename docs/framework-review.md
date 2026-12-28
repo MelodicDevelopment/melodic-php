@@ -1,7 +1,7 @@
 # Melodic PHP Framework — Status & Review
 
 An honest assessment of the framework's architecture, security posture, and known
-limitations, as of **4.1.0**. Where this document makes a claim, it reflects what
+limitations, as of **4.2.0**. Where this document makes a claim, it reflects what
 the code actually does today — not aspirations. The limitations listed here were
 each confirmed against the source or by running the code.
 
@@ -59,7 +59,8 @@ These are **enforced in code**, not just intended:
   only same-origin paths.
 - **Error detail:** 5xx messages and `SecurityException` reasons are masked
   outside debug mode; the login page never renders text taken from the URL.
-- **Mass assignment:** `#[Guarded]` properties never bind from input.
+- **Mass assignment:** only public properties bind from input, and
+  `#[Guarded]` ones never do.
 - **Transport:** all OAuth/OIDC HTTP goes through one helper with TLS peer
   verification **and** HTTP status checking.
 - **Files:** cache directory `0700` / entries `0600` with atomic writes; OIDC
@@ -97,16 +98,13 @@ Honest gaps a consumer should be aware of.
 
 **Missing pieces**
 
-- **No trusted-proxy handling.** `Request::ip()` is `REMOTE_ADDR`; forwarded
-  headers are ignored (so `RateLimitMiddleware` needs a `keyResolver` behind a
-  proxy).
+- **An `oauth2` provider without a `sub` mapping** gives every user an empty
+  subject — set `claimMap.sub` (GitHub: `id`).
 - **One OIDC `audience`** validates both the login `id_token` and API bearer
   tokens.
-- **No first-party test helpers** beyond `Application::handle()` and the
-  in-memory cache/session/logger doubles.
 - **No file storage abstraction, queue, or HTTP response caching.**
-- **`make:entity` output is a skeleton**: `Create`/`Update` commands contain TODO
-  SQL and controllers take no request DTOs.
+- **`make:entity` without field definitions is a skeleton**: `Create`/`Update`
+  commands contain TODO SQL and controllers take no request DTOs.
 - A few methods exist only on concrete classes: `EventDispatcher::removeListener()`,
   `DbContext::cursor()`, `UserContext::getProvider()`.
 
@@ -114,9 +112,9 @@ See [roadmap.md](roadmap.md) for what is planned.
 
 ## Testing & tooling
 
-- Test suite: **810+ tests** (`composer test`, PHPUnit 11), SQLite-backed
+- Test suite: **880+ tests** (`composer test`, PHPUnit 11), SQLite-backed
   DbContext tests, process-isolated tests for session/OAuth flows.
-- CI matrix: PHP 8.2 / 8.3 / 8.4, running the tests and static analysis.
+- CI matrix: PHP 8.2 / 8.3 / 8.4 / 8.5, running the tests and static analysis.
 - `phpstan.neon` at level 6 (`composer analyse`) — **clean, 0 errors**.
 - [`MELODIC_PHP.md`](../MELODIC_PHP.md)'s worked example is exercised end to end
   against the framework when the reference is revised.
@@ -134,4 +132,4 @@ secure defaults it ships.
 
 See [`MIGRATION-3.0.md`](../MIGRATION-3.0.md) and
 [`MIGRATION-4.0.md`](../MIGRATION-4.0.md) for the breaking changes in each major
-version; 4.1 is backwards compatible with 4.0.
+version; 4.1 and 4.2 are backwards compatible with 4.0.

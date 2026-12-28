@@ -284,7 +284,7 @@ public function index(#[FromQuery] UserFilter $filter): JsonResponse
 
 ### How input keys map to properties
 
-For each input key, `Model::fromArray()` looks for a public property with that exact name, then with the first letter upper-cased (`userName` → `$UserName`), then fully upper-cased (`ein` → `$EIN`). Keys that match no property are ignored. Properties that receive no input keep their declared default; nullable properties without a default are set to `null`.
+For each input key, `Model::fromArray()` looks for a public property with that exact name, then with the first letter upper-cased (`userName` → `$UserName`), then fully upper-cased (`ein` → `$EIN`). Keys that match no property are ignored, as are `protected`, `private` and `static` properties (since 4.2; earlier versions bound them). Properties that receive no input keep their declared default; nullable properties without a default are set to `null`.
 
 A non-nullable property with no default that the client omits is left **uninitialized**. Validation sees it as `null`, so mark such properties `#[Required]` (or give them a default) — otherwise the request passes validation and reading the property in your controller throws an `Error`.
 
@@ -371,6 +371,7 @@ A value that does not fit returns a `400` with the same body shape, keyed by the
 
 ### Other Action Parameters
 
+- A parameter typed `Request` receives the current request (since 4.2; earlier versions passed a new, blank one).
 - A parameter typed as any other class (not a `Model`, not a route parameter) is resolved from the DI container, so services can be injected directly into an action (3.0).
 - A scalar or untyped parameter with no matching route parameter receives its default value, or `null` if it is nullable. If it has neither, the request fails with a `RuntimeException` (a 500) naming the parameter.
 

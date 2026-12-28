@@ -91,11 +91,11 @@ $logger->info('Order {orderId} placed by {username}', [
 
 ### Log Injection Protection
 
-Carriage returns and line feeds are replaced with a space in every interpolated context value *and* in the final message line as a whole, so user-controlled data — whether passed as context or concatenated into the message — cannot forge additional log entries. The exception block is the one exception: it is intentionally multi-line and is written verbatim (including the exception message).
+Carriage returns and line feeds are replaced with a space in every interpolated context value *and* in the final message line as a whole, so user-controlled data — whether passed as context or concatenated into the message — cannot forge additional log entries. The exception block is intentionally multi-line; every line in it is indented, so a newline in an exception message cannot start a new entry either.
 
 ### Exception Logging
 
-If the context includes an `exception` key holding a `Throwable`, the logger appends the exception class, message, file, line, and stack trace as indented lines below the entry.
+If the context includes an `exception` key holding a `Throwable`, the logger appends the exception class, message, file, line, and stack trace as indented lines below the entry, followed by the same for each previous exception (`Caused by:`).
 
 ## NullLogger
 
@@ -156,7 +156,7 @@ The provider binds `LoggerInterface` to a singleton `FileLogger`, created lazily
 > $app->register(new LoggingServiceProvider());
 > ```
 
-The framework's [exception handler](error-handling.md) logs through `LoggerInterface` when one is bound in the container. Without a binding (i.e. without this provider or your own registration) it falls back to `NullLogger`, and unhandled exceptions are not logged anywhere. Likewise, `ApiAuthenticationMiddleware` (as bound by `SecurityServiceProvider`) logs `API token rejected: {reason}` at `warning` level only when a logger is bound; the client still receives a generic 401.
+The framework's [exception handler](error-handling.md) logs through `LoggerInterface` when one is bound in the container. Without a binding (i.e. without this provider or your own registration) it falls back to `ErrorLogLogger` (since 4.2), which sends 5xx errors to PHP's `error_log()`; bind a `NullLogger` to turn that off. A failure while booting providers goes to `error_log()` as well. Likewise, `ApiAuthenticationMiddleware` (as bound by `SecurityServiceProvider`) logs `API token rejected: {reason}` at `warning` level only when a logger is bound; the client still receives a generic 401.
 
 Inject `LoggerInterface` wherever needed:
 

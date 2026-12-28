@@ -100,6 +100,9 @@ class OAuthClient
             // Capture the body on 4xx/5xx instead of returning false, so we can
             // surface the provider's error description.
             'ignore_errors' => true,
+            // Never replay credentials (a client secret, a bearer token) to
+            // wherever a redirect points.
+            'follow_location' => $body === null && !isset($headers['Authorization']) ? 1 : 0,
         ];
 
         if ($body !== null) {
@@ -114,16 +117,18 @@ class OAuthClient
             ],
         ]);
 
-        $response = @file_get_contents($url, false, $context);
+        $stream = @fopen($url, 'r', false, $context);
+        $response = $stream !== false ? stream_get_contents($stream) : false;
 
-        if ($response === false) {
+        if ($stream === false || $response === false) {
             throw new SecurityException("HTTP request to {$url} failed.");
         }
 
-        // $http_response_header is populated by the HTTP stream wrapper in this
-        // scope once a response has been read (guaranteed here since we returned
-        // above on a transport failure).
-        $status = self::statusFromHeaders($http_response_header) ?? 0;
+        // Response headers from the stream itself: $http_response_header is
+        // deprecated in PHP 8.5.
+        $responseHeaders = stream_get_meta_data($stream)['wrapper_data'] ?? [];
+        fclose($stream);
+        $status = self::statusFromHeaders(is_array($responseHeaders) ? $responseHeaders : []) ?? 0;
 
         return self::decodeJsonResponse($url, $status, $response);
     }
@@ -145,7 +150,14 @@ class OAuthClient
         }
 
         if ($status < 200 || $status >= 400 || isset($decoded['error'])) {
-            $reason = $decoded['error_description'] ?? $decoded['error'] ?? "HTTP {$status}";
+            $reason = $decoded['error_description'] ?? $decoded['error'] ?? null;
+
+            // Facebook (and others) send {"error": {"message": "..."}}.
+            if (is_array($reason)) {
+                $reason = $reason['message'] ?? null;
+            }
+
+            $reason = is_scalar($reason) ? (string) $reason : "HTTP {$status}";
             throw new SecurityException("Request to {$url} failed: {$reason}");
         }
 

@@ -107,7 +107,7 @@ Lines tagged `[web]`, `[api]`, `[auth]`, `[local]` are included only for that ch
     "type": "project",
     "require": {
         "php": ">=8.2",
-        "melodicdev/framework": "^4.1"
+        "melodicdev/framework": "^4.2"
     },
     "require-dev": {
         "phpunit/phpunit": "^11.0"
@@ -142,6 +142,11 @@ config/config.dev.json
 
 ```
 RewriteEngine On
+
+# Apache does not pass Authorization to PHP by itself (bearer tokens need it)
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.php [QSA,L]

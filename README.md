@@ -2,10 +2,10 @@
 
 A modern PHP 8.2+ framework with CQRS data patterns, JWT authentication (local, OIDC, and OAuth2 providers), and a PSR-15-style middleware pipeline. Uses a layered architecture: **Controller → Service → Query/Command**.
 
-Current version: **4.1.1** (`Melodic\Framework::VERSION`, Composer package `melodicdev/framework`).
+Current version: **4.2.0** (`Melodic\Framework::VERSION`, Composer package `melodicdev/framework`).
 
 - Building an application with Melodic? Read [MELODIC_PHP.md](MELODIC_PHP.md) — the usage reference for consumer projects. It ships inside the Composer package (`vendor/melodicdev/framework/MELODIC_PHP.md`), so it always matches the installed version and can be imported into your project's `CLAUDE.md`.
-- What's new in 4.1 (backwards compatible with 4.0): see [CHANGELOG.md](CHANGELOG.md).
+- What's new in 4.1 and 4.2 (backwards compatible with 4.0): see [CHANGELOG.md](CHANGELOG.md).
 - Upgrading from 2.x or 3.x? See [MIGRATION-3.0.md](MIGRATION-3.0.md) and [MIGRATION-4.0.md](MIGRATION-4.0.md).
 - Topic guides are indexed under [Documentation](#documentation).
 
@@ -323,7 +323,7 @@ Configuration is loaded from JSON files and supports dot-notation access:
     },
     "cors": {
         "allowedOrigins": ["https://app.example.com"],
-        "allowedMethods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        "allowedMethods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         "allowedHeaders": ["Content-Type", "Authorization"],
         "maxAge": 3600
     },
@@ -530,8 +530,9 @@ Each action parameter is resolved in this order:
 
 1. **Route parameter** with the same name — coerced to the declared type (see [Route Parameters](#route-parameters)).
 2. **`Model` subclass** — hydrated from the request body with `Model::fromArray()` (or from the query string when the parameter is marked `#[FromQuery]`) and validated. A binding or validation failure returns **400** with `{field: [messages]}` and the action is not called. See [Validation](#validation).
-3. **Any other class** — resolved from the DI container, so services can be injected straight into an action.
-4. **Scalar/untyped with no matching route parameter** — its default value, or `null` if nullable; otherwise a `RuntimeException`.
+3. **`Request`** — the current request.
+4. **Any other class** — resolved from the DI container, so services can be injected straight into an action.
+5. **Scalar/untyped with no matching route parameter** — its default value, or `null` if nullable; otherwise a `RuntimeException`.
 
 ```php
 use Melodic\Routing\FromQuery;
@@ -564,8 +565,8 @@ The base `Controller` class provides these helpers:
 | `query($key, $default)` / `body($key, $default)` | A query or body value, or the whole array when called without a key. `body()` returns form fields, or the decoded JSON body when `JsonBodyParserMiddleware` is active |
 | `header($name)` / `bearerToken()` / `cookie($name, $default)` | Case-insensitive header lookup / `Authorization: Bearer` token / cookie value |
 | `rawBody()` / `file($key)` | Raw request body / an uploaded-file entry in `$_FILES` shape |
-| `scheme()` / `isSecure()` / `host()` / `ip()` | `http` or `https` / HTTPS check / `Host` header (client-controlled) / `REMOTE_ADDR` (forwarded headers are not trusted) |
-| `isJson()` / `wantsJson()` | `Content-Type` / `Accept` contains `application/json` |
+| `scheme()` / `isSecure()` / `host()` / `ip()` | `http` or `https` / HTTPS check / `Host` header (client-controlled) / client address. `X-Forwarded-For` / `X-Forwarded-Proto` count only when the peer is listed in `app.trustedProxies` |
+| `isJson()` / `wantsJson()` | `Content-Type` is JSON (`application/json` or `application/*+json`) / `Accept` contains `application/json` |
 | `server($key, $default)` | A `$_SERVER` value |
 | `getAttribute($name, $default)` / `withAttribute($name, $value)` / `attributes()` | Request attributes set by middleware and the router; `withAttribute()` returns a new instance |
 
@@ -923,7 +924,7 @@ Global middleware added with `$app->addMiddleware()` runs for every request, in 
 ```php
 $app->addMiddleware(new CorsMiddleware([
     'allowedOrigins' => ['https://example.com', 'https://*.example.com'],
-    'allowedMethods' => ['GET', 'POST', 'PUT', 'DELETE'],
+    'allowedMethods' => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     'allowedHeaders' => ['Content-Type', 'Authorization'],
     'exposedHeaders' => ['X-Total-Count'],
     'maxAge' => 3600,
@@ -949,7 +950,7 @@ $app->addMiddleware(new SecurityHeadersMiddleware([
 ]));
 ```
 
-**RateLimitMiddleware** (`Melodic\Http\Middleware`) — Fixed-window rate limiter backed by a `CacheInterface`. Over the limit it answers **429** with `Retry-After`; otherwise it adds `X-RateLimit-*` headers to the response. Clients are keyed by `Request::ip()` unless you pass a `keyResolver` (do so behind a reverse proxy). Counting is best-effort — suitable for abuse throttling, not exact quotas. Each instance keeps its own counter (the key covers its paths, methods, limit and window):
+**RateLimitMiddleware** (`Melodic\Http\Middleware`) — Fixed-window rate limiter backed by a `CacheInterface`. Over the limit it answers **429** with `Retry-After`; otherwise it adds `X-RateLimit-*` headers to the response. Clients are keyed by `Request::ip()` unless you pass a `keyResolver`; behind a reverse proxy set `app.trustedProxies`. Counting is best-effort — suitable for abuse throttling, not exact quotas. Each instance keeps its own counter (the key covers its paths, methods, limit and window):
 
 ```php
 // 10 attempts per minute per client on the login callback
@@ -1367,7 +1368,7 @@ throw new HttpException(409, 'Resource conflict');       // any status code
 { "error": "User not found" }
 ```
 
-Exception-to-status-code mapping: `HttpException` uses its status code, `SecurityException` maps to 401, `JsonException`, `ValidationException`, and `ModelBindingException` to 400, everything else to 500. A `ValidationException` thrown by your code produces the same field-keyed body as automatic validation (`{"email": ["Already taken"]}`). With `app.debug` enabled, responses include the exception class, file, line, and stack trace. Otherwise 5xx responses return a generic message and `SecurityException` messages are replaced with `Authentication failed.`. Exceptions are logged through the bound `LoggerInterface`, if any — server errors with the stack trace, client errors (4xx) as a single line.
+Exception-to-status-code mapping: `HttpException` uses its status code, `SecurityException` maps to 401, `JsonException`, `ValidationException`, and `ModelBindingException` to 400, everything else to 500. A `ValidationException` thrown by your code produces the same field-keyed body as automatic validation (`{"email": ["Already taken"]}`). With `app.debug` enabled, responses include the exception class, file, line, and stack trace. Otherwise 5xx responses return a generic message and `SecurityException` messages are replaced with `Authentication failed.`. Exceptions are logged through the bound `LoggerInterface` (without one, 5xx errors go to PHP's error log) — server errors with the stack trace, client errors (4xx) as a single line.
 
 Register a mapper to give an exception class (and its subclasses) its own response, typically from a provider's `boot()`. Mappers run before the built-in mapping, and the log entry uses the status the mapper returns — for example, to answer validation failures with 422 instead of 400:
 
@@ -1641,9 +1642,9 @@ vendor/bin/melodic make:config staging
 vendor/bin/melodic claude:install
 ```
 
-`make:project` creates the layout above (without `config.dev.json` and `migrations/`), a `composer.json` requiring `melodicdev/framework` at the generating framework's minor version (`^4.1`), a `.gitignore`, and — for `full` and `mvc` — a `HomeController`, layout, and home view.
+`make:project` creates the layout above (without `migrations/`), a `composer.json` requiring `melodicdev/framework` at the generating framework's minor version (`^4.2`), a `.gitignore`, and — for `full` and `mvc` — a `HomeController`, layout, and home view.
 
-`make:entity` generates 8 files per entity following the CQRS pattern:
+`make:entity` generates 8 files per entity following the CQRS pattern (with fields — `make:entity Product name:string price:float 'soldAt:datetime?'` — it also writes the request DTOs and complete `INSERT`/`UPDATE` SQL):
 - `src/DTO/{Entity}Model.php`
 - `src/Data/{Entity}/Queries/GetAll{Plural}Query.php`
 - `src/Data/{Entity}/Queries/Get{Entity}ByIdQuery.php`
@@ -1674,8 +1675,8 @@ The generated create and update commands contain clearly marked `TODO` SQL place
 | [docs/logging.md](docs/logging.md) | Logging |
 | [docs/console.md](docs/console.md) | Console commands |
 | [docs/claude-code.md](docs/claude-code.md) | Claude Code agent and skills |
-| [docs/roadmap.md](docs/roadmap.md) | What has shipped and what is still open, as of 4.1.0 |
-| [docs/framework-review.md](docs/framework-review.md) | Status review as of 4.1.0: strengths, security posture, and known limitations |
+| [docs/roadmap.md](docs/roadmap.md) | What has shipped and what is still open, as of 4.2.0 |
+| [docs/framework-review.md](docs/framework-review.md) | Status review as of 4.2.0: strengths, security posture, and known limitations |
 | [PUBLISHING.md](PUBLISHING.md) | Releasing a new version to Packagist |
 
 The `docs/` directory is excluded from Composer dist installs (see `.gitattributes`); read it in the repository.

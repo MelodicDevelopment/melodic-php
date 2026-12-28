@@ -26,7 +26,8 @@ class Response
 
     public function withHeader(string $name, string $value): static
     {
-        $response = clone $this;
+        // Names are case-insensitive: replace "content-type", don't add a second.
+        $response = $this->withoutHeader($name);
         $response->headers[$name] = $value;
 
         return $response;
@@ -91,6 +92,12 @@ class Response
     public function getStatusCode(): int
     {
         return $this->statusCode;
+    }
+
+    /** @return array<string, array<string, mixed>> Queued cookies: name → value and attributes. */
+    public function getCookies(): array
+    {
+        return $this->cookies;
     }
 
     /** @return array<string, string> */

@@ -13,6 +13,9 @@ class Route
 
     private ?string $compiledRegex = null;
 
+    /** Length of the literal text before the first {param}. */
+    private readonly int $literalLength;
+
     /** @var array<string, string> Per-parameter constraint regex, filled by compiledRegex(). */
     private array $constraints = [];
 
@@ -28,7 +31,9 @@ class Route
         public readonly array $middleware = [],
         public readonly array $attributes = [],
         public readonly ?string $name = null,
-    ) {}
+    ) {
+        $this->literalLength = strcspn($pattern, '{');
+    }
 
     /** @return array<string, string>|null */
     public function matches(HttpMethod $method, string $path): ?array
@@ -52,6 +57,12 @@ class Route
      */
     public function matchesPath(string $path): ?array
     {
+        // Cheap reject before compiling a regex: most routes differ in their
+        // literal prefix, and under PHP-FPM every request starts uncompiled.
+        if (strncmp($path, $this->pattern, $this->literalLength) !== 0) {
+            return null;
+        }
+
         $regex = $this->compiledRegex();
 
         if (!preg_match($regex, $path, $matches)) {
@@ -78,7 +89,7 @@ class Route
             // satisfy the constraint too. Otherwise "%2E%2E%2F" would slip
             // "../" past {name} (one segment) or {name:[^/.]+}.
             if ($decoded !== $value
-                && preg_match('#^(?:' . ($this->constraints[$key] ?? '[^/]+') . ')$#', $decoded) !== 1
+                && preg_match('#^(?:' . ($this->constraints[$key] ?? '[^/]+') . ')$#D', $decoded) !== 1
             ) {
                 return null;
             }
@@ -115,7 +126,7 @@ class Route
                 flags: PREG_UNMATCHED_AS_NULL,
             );
 
-            $this->compiledRegex = '#^' . $regex . '$#';
+            $this->compiledRegex = '#^' . $regex . '$#D';
         }
 
         return $this->compiledRegex;

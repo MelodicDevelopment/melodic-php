@@ -25,6 +25,36 @@ class Model implements \JsonSerializable
         return self::$reflectors[$class] ??= new ReflectionClass($class);
     }
 
+    /**
+     * Only public instance properties bind from input. A protected or private
+     * property is internal state, and a static one is shared by every request
+     * a long-running worker serves.
+     *
+     * @param ReflectionClass<object> $reflector
+     */
+    private static function isBindable(ReflectionClass $reflector, string $name): bool
+    {
+        if (!$reflector->hasProperty($name)) {
+            return false;
+        }
+
+        $property = $reflector->getProperty($name);
+
+        return $property->isPublic() && !$property->isStatic();
+    }
+
+    /**
+     * @param ReflectionClass<object> $reflector
+     * @return ReflectionProperty[]
+     */
+    private static function publicProperties(ReflectionClass $reflector): array
+    {
+        return array_filter(
+            $reflector->getProperties(ReflectionProperty::IS_PUBLIC),
+            static fn(ReflectionProperty $property): bool => !$property->isStatic(),
+        );
+    }
+
     /** @param array<string, mixed> $data */
     public static function fromArray(array $data): static
     {
@@ -42,9 +72,9 @@ class Model implements \JsonSerializable
             // Try the key as-is (PascalCase from DB), then ucfirst (camelCase from frontend),
             // then strtoupper for acronym properties like $EIN/$URL/$SSN sent as lowercase JSON.
             $propertyName = match (true) {
-                $reflector->hasProperty($key) => $key,
-                $reflector->hasProperty(ucfirst($key)) => ucfirst($key),
-                $reflector->hasProperty(strtoupper($key)) => strtoupper($key),
+                self::isBindable($reflector, $key) => $key,
+                self::isBindable($reflector, ucfirst($key)) => ucfirst($key),
+                self::isBindable($reflector, strtoupper($key)) => strtoupper($key),
                 default => null,
             };
 
@@ -55,6 +85,11 @@ class Model implements \JsonSerializable
                 // assignment defense); they can only be set programmatically.
                 if ($property->getAttributes(Guarded::class) !== []) {
                     continue;
+                }
+
+                // {"name": ..., "Name": ...}: a readonly property cannot be set twice.
+                if ($property->isReadOnly() && $property->isInitialized($instance)) {
+                    throw new ModelBindingException($key, "Field '{$key}' was provided more than once.");
                 }
 
                 $coerced = self::coerceValue($property, $value, (string) $key);
@@ -73,7 +108,7 @@ class Model implements \JsonSerializable
         }
 
         // Initialize any remaining nullable properties that weren't in the input
-        foreach ($reflector->getProperties(ReflectionProperty::IS_PUBLIC) as $prop) {
+        foreach (self::publicProperties($reflector) as $prop) {
             if (!$prop->isInitialized($instance) && $prop->getType()?->allowsNull()) {
                 $prop->setValue($instance, null);
             }
@@ -187,8 +222,8 @@ class Model implements \JsonSerializable
     {
         $backingType = (string) (new \ReflectionEnum($class))->getBackingType();
 
-        if ($backingType === 'int' && is_string($value) && preg_match('/^-?\d+$/', $value) === 1) {
-            $value = (int) $value;
+        if ($backingType === 'int' && is_string($value)) {
+            $value = IntegerParser::parse($value);
         }
 
         $case = ($backingType === 'int' && is_int($value)) || ($backingType === 'string' && is_string($value))
@@ -221,17 +256,10 @@ class Model implements \JsonSerializable
             return $value;
         }
 
-        if (is_string($value) && preg_match('/^-?\d+$/', $value) === 1) {
-            // An (int) cast silently clamps digits that overflow PHP_INT_MAX;
-            // FILTER_VALIDATE_INT rejects them (it also rejects leading
-            // zeros, so those are stripped first).
-            $negative = $value[0] === '-';
-            $digits = ltrim($negative ? substr($value, 1) : $value, '0');
-            $number = filter_var(($negative ? '-' : '') . ($digits === '' ? '0' : $digits), FILTER_VALIDATE_INT);
+        $number = is_string($value) ? IntegerParser::parse($value) : null;
 
-            if ($number !== false) {
-                return $number;
-            }
+        if ($number !== null) {
+            return $number;
         }
 
         if (is_float($value) && floor($value) === $value && abs($value) < (float) PHP_INT_MAX) {
@@ -296,7 +324,7 @@ class Model implements \JsonSerializable
     public function toArray(): array
     {
         $reflector = self::reflector(static::class);
-        $properties = $reflector->getProperties(ReflectionProperty::IS_PUBLIC);
+        $properties = self::publicProperties($reflector);
         $result = [];
 
         foreach ($properties as $property) {
@@ -322,7 +350,7 @@ class Model implements \JsonSerializable
     public function toPascalArray(): array
     {
         $reflector = self::reflector(static::class);
-        $properties = $reflector->getProperties(ReflectionProperty::IS_PUBLIC);
+        $properties = self::publicProperties($reflector);
         $result = [];
 
         foreach ($properties as $property) {

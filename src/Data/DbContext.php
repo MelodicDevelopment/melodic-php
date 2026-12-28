@@ -14,7 +14,7 @@ class DbContext implements DbContextInterface
 {
     private readonly PDO $pdo;
 
-    /** @var array<class-string, array<string, ReflectionProperty>> */
+    /** @var array<class-string, array<string, array{ReflectionProperty, ?string, bool}>> Per class: column → [property, type name, is builtin]. */
     private array $propertyMaps = [];
 
     /** @param array<int, mixed> $options */
@@ -121,7 +121,13 @@ class DbContext implements DbContextInterface
 
                 return $result;
             } catch (Throwable $e) {
-                $this->pdo->exec("ROLLBACK TO SAVEPOINT {$savepoint}");
+                try {
+                    $this->pdo->exec("ROLLBACK TO SAVEPOINT {$savepoint}");
+                } catch (Throwable) {
+                    // The server already ended the transaction (a MySQL
+                    // deadlock does). $e says why; don't replace it.
+                }
+
                 throw $e;
             }
         }
@@ -134,7 +140,13 @@ class DbContext implements DbContextInterface
 
             return $result;
         } catch (Throwable $e) {
-            $this->pdo->rollBack();
+            try {
+                $this->pdo->rollBack();
+            } catch (Throwable) {
+                // Connection lost or transaction already ended: the original
+                // exception is the useful one.
+            }
+
             throw $e;
         }
     }
@@ -183,10 +195,9 @@ class DbContext implements DbContextInterface
         $properties = $this->propertyMap($reflector);
 
         foreach ($row as $column => $value) {
-            $property = $properties[$column] ?? null;
-
-            if ($property !== null) {
-                $property->setValue($instance, $this->castValue($property, $value));
+            if (isset($properties[$column])) {
+                [$property, $type, $isBuiltin] = $properties[$column];
+                $property->setValue($instance, $this->castValue($type, $isBuiltin, $value));
             }
         }
 
@@ -194,11 +205,11 @@ class DbContext implements DbContextInterface
     }
 
     /**
-     * Column-name → property lookup, built once per class instead of doing
-     * two reflection lookups per column per row.
+     * Column-name → property and declared type, built once per class instead
+     * of doing the reflection lookups per column per row.
      *
      * @param ReflectionClass<object> $reflector
-     * @return array<string, ReflectionProperty>
+     * @return array<string, array{ReflectionProperty, ?string, bool}>
      */
     private function propertyMap(ReflectionClass $reflector): array
     {
@@ -209,9 +220,14 @@ class DbContext implements DbContextInterface
 
             for ($current = $reflector; $current !== false; $current = $current->getParentClass()) {
                 foreach ($current->getProperties() as $property) {
-                    if (!$property->isStatic()) {
-                        $map[$property->getName()] ??= $property;
+                    if ($property->isStatic() || isset($map[$property->getName()])) {
+                        continue;
                     }
+
+                    $type = $property->getType();
+                    $map[$property->getName()] = $type instanceof \ReflectionNamedType
+                        ? [$property, $type->getName(), $type->isBuiltin()]
+                        : [$property, null, false];
                 }
             }
 
@@ -221,23 +237,18 @@ class DbContext implements DbContextInterface
         return $this->propertyMaps[$class];
     }
 
-    private function castValue(ReflectionProperty $property, mixed $value): mixed
+    private function castValue(?string $type, bool $isBuiltin, mixed $value): mixed
     {
-        if ($value === null) {
-            return null;
-        }
-
-        $type = $property->getType();
-
-        if (!$type instanceof \ReflectionNamedType) {
+        // null type: untyped, union or intersection — pass through.
+        if ($value === null || $type === null) {
             return $value;
         }
 
-        if (!$type->isBuiltin()) {
-            return $this->castObject($type->getName(), $value);
+        if (!$isBuiltin) {
+            return $this->castObject($type, $value);
         }
 
-        return match ($type->getName()) {
+        return match ($type) {
             'int' => (int) $value,
             'float' => (float) $value,
             'bool' => $this->castBool($value),

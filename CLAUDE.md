@@ -36,9 +36,10 @@ HTTP Request → Middleware Pipeline → Router → Controller → Service → Q
 - `Melodic\Validation` — Attribute-based DTO validation (`#[Required]`, `#[Email]`, …); rules are nullable-by-default; `RuleInterface` for custom rules
 - `Melodic\Cache` — PSR-16-style cache (`FileCache`, `ArrayCache`, `Psr16CacheAdapter`)
 - `Melodic\Session` — Session abstraction (`NativeSession`, `ArraySession`)
-- `Melodic\Log` — File/Null loggers with level filtering, `PsrLoggerAdapter`
+- `Melodic\Log` — File/ErrorLog/Null loggers with level filtering, `PsrLoggerAdapter`
 - `Melodic\Event` — Priority-based event dispatcher
 - `Melodic\Error` — `ExceptionHandler` (JSON/HTML, debug/prod, status mapping, custom mappers)
+- `Melodic\Testing` — `TestClient` for in-process HTTP tests
 - `Melodic\Console` — CLI runner, `make:*` scaffolding, migration commands, `claude:install`
 
 ## Project Structure
@@ -271,6 +272,7 @@ vendor/bin/melodic make:project my-app                 # Full project (MVC + API
 vendor/bin/melodic make:project my-api --type=api      # API-only project
 vendor/bin/melodic make:project my-site --type=mvc     # MVC-only project
 vendor/bin/melodic make:entity Church                  # Generate 8 CQRS files for an entity
+vendor/bin/melodic make:entity Product name:string price:float 'soldAt:datetime?'  # + request DTOs and real SQL
 vendor/bin/melodic make:config staging                 # Create config/config.staging.json
 vendor/bin/melodic claude:install                      # Install Claude Code agents and skills
 ```

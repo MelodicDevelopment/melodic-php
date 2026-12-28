@@ -105,6 +105,7 @@ class SecurityServiceProvider extends ServiceProvider
                 $c->get(Configuration::class)->has('auth.refreshToken') || $c->isBound(RefreshTokenRepositoryInterface::class)
                     ? $c->get(RefreshTokenConfig::class)
                     : null,
+                $c->isBound(LoggerInterface::class) ? $c->get(LoggerInterface::class) : null,
             );
         });
 

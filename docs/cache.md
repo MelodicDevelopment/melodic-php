@@ -42,7 +42,7 @@ Behavior worth knowing:
 - **File permissions** — entry files are written `0600`.
 - **Atomic writes** — each entry is written to a temporary file and renamed into place, so a concurrent reader never sees a half-written entry.
 - **Corruption-safe reads** — an unreadable or corrupt entry is treated as a miss and deleted.
-- **Lazy expiry** — an expired entry is removed only when it is read (`get()`/`has()`). Entries that are never read again stay on disk until `clear()`.
+- **Lazy expiry** — an expired entry is removed only when it is read (`get()`/`has()`). Entries that are never read again are swept by `prune()` (since 4.2), which returns the number deleted. About one `set()` in 1000 runs it; call it from a scheduled job on a busy site.
 - **Scoped `clear()`** — only the cache's own `*.cache` files, plus temporary files orphaned by an interrupted write, are removed. Other files in the directory are left alone.
 - **Serialization** — values are stored with `serialize()` and restored with `unserialize()`, so they must be serializable (no closures, PDO handles, or other resources). Because cached objects are deserialized on read, the directory is kept private; never point `FileCache` at a directory other users or processes can write to.
 

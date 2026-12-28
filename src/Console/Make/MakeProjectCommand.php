@@ -143,6 +143,9 @@ class MakeProjectCommand extends Command
     private function createConfig(string $dir): void
     {
         file_put_contents($dir . '/config/config.json', self::CONFIG_STUB);
+        // Local overrides, gitignored: debug output is on only here, so a server
+        // with APP_ENV unset or misspelled does not serve stack traces.
+        file_put_contents($dir . '/config/config.dev.json', self::CONFIG_DEV_STUB);
         file_put_contents($dir . '/config/config.qa.json', self::CONFIG_QA_STUB);
         file_put_contents($dir . '/config/config.pd.json', self::CONFIG_PD_STUB);
     }
@@ -228,16 +231,24 @@ JSON;
     private const CONFIG_STUB = <<<'JSON'
 {
     "app": {
-        "debug": true
+        "debug": false
     },
     "database": {
         "dsn": "sqlite:storage/database.sqlite"
     },
     "cors": {
         "allowedOrigins": ["*"],
-        "allowedMethods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        "allowedMethods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         "allowedHeaders": ["Content-Type", "Authorization"],
         "maxAge": 3600
+    }
+}
+JSON;
+
+    private const CONFIG_DEV_STUB = <<<'JSON'
+{
+    "app": {
+        "debug": true
     }
 }
 JSON;
@@ -245,7 +256,7 @@ JSON;
     private const CONFIG_QA_STUB = <<<'JSON'
 {
     "app": {
-        "debug": true
+        "debug": false
     },
     "database": {
         "dsn": ""
@@ -271,12 +282,18 @@ JSON;
 !storage/cache/.gitkeep
 !storage/logs/.gitkeep
 config/config.dev.json
+/storage/*.sqlite
 .phpunit.cache
 .env
 TXT;
 
     private const HTACCESS_STUB = <<<'TXT'
 RewriteEngine On
+
+# Apache does not pass Authorization to PHP by itself (bearer tokens need it)
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.php [QSA,L]

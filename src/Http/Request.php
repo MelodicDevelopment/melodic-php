@@ -12,7 +12,7 @@ class Request
     private readonly array $queryParams;
     /** @var array<string, mixed> */
     private readonly array $bodyParams;
-    /** @var array<string, string> */
+    /** @var array<string, string> Lower-cased header name → value. */
     private readonly array $headers;
     /** @var array<string, mixed> Not readonly: withAttribute() clones and sets. */
     private array $attributes;
@@ -23,6 +23,8 @@ class Request
     /** @var array<string, mixed> */
     private readonly array $cookies;
     private readonly string $rawBody;
+    /** @var string[] Not readonly: withTrustedProxies() clones and sets. */
+    private array $trustedProxies = [];
 
     /**
      * @param array<string, mixed>|null $server
@@ -50,7 +52,16 @@ class Request
         $this->files = $files ?? $_FILES;
         $this->queryParams = $query ?? $_GET;
         $this->bodyParams = $body ?? $_POST;
-        $this->headers = $headers ?? self::extractHeaders($server);
+
+        $normalized = [];
+
+        foreach ($headers ?? self::extractHeaders($server) as $name => $value) {
+            // PHP turns an all-digit array key into an int, so a client
+            // sending "123: x" yields an int name here.
+            $normalized[strtolower((string) $name)] ??= $value;
+        }
+
+        $this->headers = $normalized;
         $this->attributes = $attributes;
         $this->rawBody = $rawBody ?? '';
         $this->cookies = $cookies ?? $_COOKIE;
@@ -93,15 +104,7 @@ class Request
 
     public function header(string $name): ?string
     {
-        $normalized = strtolower($name);
-
-        foreach ($this->headers as $headerName => $headerValue) {
-            if (strtolower($headerName) === $normalized) {
-                return $headerValue;
-            }
-        }
-
-        return null;
+        return $this->headers[strtolower($name)] ?? null;
     }
 
     public function bearerToken(): ?string
@@ -148,11 +151,54 @@ class Request
     }
 
     /**
-     * The directly connected client address (REMOTE_ADDR). Behind a reverse
-     * proxy or load balancer this is the proxy's address — forwarded headers
-     * are deliberately not trusted here, because any client can send them.
+     * A copy that honors X-Forwarded-For and X-Forwarded-Proto when the
+     * directly connected peer is one of $proxies (IP addresses or CIDR
+     * ranges). Application does this from the `app.trustedProxies` config key.
+     * The proxy must set or overwrite both headers itself.
+     *
+     * @param string[] $proxies
+     */
+    public function withTrustedProxies(array $proxies): self
+    {
+        $request = clone $this;
+        $request->trustedProxies = $proxies;
+
+        return $request;
+    }
+
+    /**
+     * The client address. Without trusted proxies this is REMOTE_ADDR:
+     * forwarded headers are ignored, because any client can send them. When
+     * the peer is a trusted proxy, X-Forwarded-For is read right to left and
+     * the first address that is not itself a trusted proxy is returned.
      */
     public function ip(): ?string
+    {
+        $ip = $this->remoteAddress();
+
+        if ($ip === null || !IpRange::matchesAny($ip, $this->trustedProxies)) {
+            return $ip;
+        }
+
+        foreach (array_reverse(explode(',', $this->header('X-Forwarded-For') ?? '')) as $hop) {
+            $hop = IpRange::stripPort(trim($hop));
+
+            // Nothing to the left of a malformed entry can be trusted.
+            if (filter_var($hop, FILTER_VALIDATE_IP) === false) {
+                break;
+            }
+
+            $ip = $hop;
+
+            if (!IpRange::matchesAny($hop, $this->trustedProxies)) {
+                break;
+            }
+        }
+
+        return $ip;
+    }
+
+    private function remoteAddress(): ?string
     {
         $ip = $this->server['REMOTE_ADDR'] ?? null;
 
@@ -161,6 +207,16 @@ class Request
 
     public function isSecure(): bool
     {
+        $forwarded = $this->header('X-Forwarded-Proto');
+        $peer = $forwarded !== null ? $this->remoteAddress() : null;
+
+        if ($forwarded !== null && $peer !== null && IpRange::matchesAny($peer, $this->trustedProxies)) {
+            // The last value is the one the nearest proxy added.
+            $protocols = explode(',', $forwarded);
+
+            return strtolower(trim((string) end($protocols))) === 'https';
+        }
+
         $https = $this->server['HTTPS'] ?? '';
 
         return (is_string($https) && $https !== '' && strtolower($https) !== 'off')
@@ -220,7 +276,8 @@ class Request
 
     public function isJson(): bool
     {
-        return str_contains(strtolower($this->header('Content-Type') ?? ''), 'application/json');
+        // application/json, or a structured type such as application/merge-patch+json
+        return preg_match('#application/(?:[^;,\s]+\+)?json#i', $this->header('Content-Type') ?? '') === 1;
     }
 
     /** Whether the client asked for JSON via the Accept header. */
@@ -274,11 +331,19 @@ class Request
         $headers = [];
 
         foreach ($server as $key => $value) {
+            $key = (string) $key;
+
             if (str_starts_with($key, 'HTTP_')) {
                 $name = str_replace('_', '-', substr($key, 5));
                 $name = ucwords(strtolower($name), '-');
                 $headers[$name] = $value;
             }
+        }
+
+        // Apache hands Authorization over under this name after an internal
+        // rewrite (the usual front-controller .htaccess).
+        if (!isset($headers['Authorization']) && isset($server['REDIRECT_HTTP_AUTHORIZATION'])) {
+            $headers['Authorization'] = $server['REDIRECT_HTTP_AUTHORIZATION'];
         }
 
         if (isset($server['CONTENT_TYPE'])) {

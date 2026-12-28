@@ -1,6 +1,6 @@
 # Using the Melodic PHP Framework
 
-> **Framework version:** 4.1.1 · **PHP:** 8.2+ · **Package:** `melodicdev/framework` · **License:** MIT
+> **Framework version:** 4.2.0 · **PHP:** 8.2+ · **Package:** `melodicdev/framework` · **License:** MIT
 
 This is the reference for **projects that are built with Melodic**. It ships
 inside the Composer package, so it always matches the installed version:
@@ -12,7 +12,7 @@ vendor/melodicdev/framework/MELODIC_PHP.md
 It tells you — or the AI assistant working in your repository — how an
 application is meant to be structured, which framework APIs to reach for, and
 which mistakes to avoid. Every signature and behaviour described here was
-checked against the 4.1.1 source; where this file and an older tutorial or
+checked against the 4.2.0 source; where this file and an older tutorial or
 blog post disagree, this file is right.
 
 **Point your project at it.** In your project's `CLAUDE.md` (or equivalent
@@ -193,6 +193,16 @@ generated `Create`/`Update` commands contain `TODO` SQL and the controller
 actions take no request DTO — treat the output as a skeleton and finish it the
 way [section 16](#16-worked-example-a-complete-resource) shows.
 
+Pass the fields and the write side is generated too — request DTOs, `INSERT`
+and partial `UPDATE` SQL, typed controller actions:
+
+```bash
+vendor/bin/melodic make:entity Product name:string price:float 'soldAt:datetime?'
+```
+
+Types are `string`, `int`, `float`, `bool`, `datetime`; `?` makes a field
+nullable. `id` is always added. Write the migration and the route yourself.
+
 ---
 
 ## 3. Bootstrap
@@ -308,6 +318,7 @@ Keys the framework itself reads:
 | Key | Default | Used by |
 |---|---|---|
 | `app.debug` | `false` | Error pages/JSON include exception detail when true. **Never true in production.** |
+| `app.trustedProxies` | `[]` | Proxy addresses / CIDR ranges (list or comma-separated string) whose `X-Forwarded-For` / `X-Forwarded-Proto` are believed by `ip()` and `isSecure()` |
 | `app.errorsAsExceptions` | `false` | Turn PHP warnings/notices into exceptions (500 + log) |
 | `views.path` | `views` | Default `ViewEngine` (relative to the project root, or absolute) |
 | `logging.path` | `{basePath}/logs` | `LoggingServiceProvider` (give an absolute path) |
@@ -577,8 +588,9 @@ For each parameter of the action, in this order:
 3. **`Model` subclass** → hydrated from the request body (or from the query
    string when the parameter has `#[FromQuery]`), then validated. Failure
    returns 400 before the action runs.
-4. **Any other class** → resolved from the container (per-action service
-   injection).
+4. **`Request`** → the current request (the same object as `$this->request`).
+5. **Any other class** → resolved from the container (per-action service
+   injection); its default value if it cannot be resolved and has one.
 
 ### Helpers
 
@@ -610,7 +622,7 @@ On `MvcController` additionally: `view(string $template, array $data = [])`,
 | `header(string $name): ?string` (case-insensitive), `bearerToken(): ?string` | Headers |
 | `cookie(string $name, $default = null)`, `file(?string $key = null)` | Cookies; `$_FILES`-shaped upload entries |
 | `getAttribute(string $name, $default = null)`, `attributes(): array` | Values set by middleware/routing |
-| `ip(): ?string` | `REMOTE_ADDR` only — forwarded headers are deliberately not trusted |
+| `ip(): ?string` | Client address: `REMOTE_ADDR`, or the `X-Forwarded-For` client when the peer is in `app.trustedProxies` |
 | `host(): string`, `scheme(): string`, `isSecure(): bool` | Client-supplied; do not build security-sensitive URLs from `host()` |
 | `isJson(): bool`, `wantsJson(): bool` | `Content-Type` / `Accept` is JSON |
 | `server(?string $key = null, $default = null)` | `$_SERVER` |
@@ -724,7 +736,8 @@ When an action parameter is a `Model`, the framework calls
   public array $Lines = [];
   ```
 
-- `#[Guarded]` (`Melodic\Data\Guarded`) properties are never set from input.
+- `#[Guarded]` (`Melodic\Data\Guarded`) properties are never set from input;
+  neither are `protected`, `private` or `static` ones.
 
 Useful `Model` methods:
 
@@ -1316,7 +1329,7 @@ Built in:
 | `Http\Middleware\JsonBodyParserMiddleware` | — | Decodes `application/json` bodies into `$request->body()`; malformed JSON → 400. **Required for JSON APIs** |
 | `Http\Middleware\CorsMiddleware` | `array $config` | Keys `allowedOrigins` (`*`, exact, or `https://*.example.com`), `allowedMethods`, `allowedHeaders`, `exposedHeaders` (default `[]`; when set, sent as `Access-Control-Expose-Headers` on actual, non-preflight responses so browser scripts can read them), `maxAge`, `allowCredentials`. Answers `OPTIONS` preflights itself |
 | `Http\Middleware\SecurityHeadersMiddleware` | `array $config = []` | `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy` by default; opt-in `hsts`, `contentSecurityPolicy`, `permissionsPolicy`. Never overwrites a header you set |
-| `Http\Middleware\RateLimitMiddleware` | `CacheInterface $cache, int $maxAttempts = 60, int $windowSeconds = 60, array $paths = [], array $methods = [], ?callable $keyResolver = null` | Fixed window per client IP; 429 with `Retry-After`. Behind a proxy pass a `$keyResolver` |
+| `Http\Middleware\RateLimitMiddleware` | `CacheInterface $cache, int $maxAttempts = 60, int $windowSeconds = 60, array $paths = [], array $methods = [], ?callable $keyResolver = null` | Fixed window per client IP; 429 with `Retry-After`. Behind a proxy set `app.trustedProxies`, or pass a `$keyResolver` |
 | `Security\CsrfMiddleware` and the auth middleware | via the container | [Section 11](#11-authentication-and-authorization) |
 
 Recommended global order: `SecurityHeadersMiddleware`, `CorsMiddleware`,
@@ -1389,13 +1402,15 @@ Levels: `emergency`, `alert`, `critical`, `error`, `warning`, `notice`,
 `info`, `debug`. Never log secrets, tokens or full request bodies. To use
 Monolog or another PSR-3 logger:
 `$container->singleton(LoggerInterface::class, fn() => new PsrLoggerAdapter($monolog));`.
-Without a logger bound, the framework logs nothing.
+Without a logger bound, server errors (5xx) go to PHP's own error log and
+nothing else is logged; bind a `NullLogger` for silence.
 
 ### Cache
 
 `$app->register(new CacheServiceProvider($dir))`, then inject
 `Melodic\Cache\CacheInterface`: `get($key, $default = null)`,
-`set($key, $value, ?int $ttl = null)`, `has()`, `delete()`, `clear()`. TTL is
+`set($key, $value, ?int $ttl = null)`, `has()`, `delete()`, `clear()`. `FileCache::prune()` deletes expired entries
+(it also runs on about one `set()` in 1000). TTL is
 seconds; `null` never expires. `FileCache` is the default, `ArrayCache` is for
 tests, `Psr16CacheAdapter` wraps Redis/Memcached/etc. Cache in the service
 layer, and invalidate in the same service that writes.
@@ -1569,6 +1584,19 @@ final class ProductApiTest extends TestCase
 - Unit-test services with a `DbContext('sqlite::memory:')` and your
   migrations, or a stub `DbContextInterface`. Query/command classes are
   trivially testable the same way.
+- `Melodic\Testing\TestClient` saves building requests by hand. `actingAs()`
+  signs a real token with your `auth.local` key and sends it as bearer token
+  and auth cookie:
+
+  ```php
+  $client = (new TestClient($app))->actingAs(['sub' => '7', 'entitlements' => ['admin']]);
+  $response = $client->postJson('/api/products', ['name' => 'Lamp', 'price' => 9.5]);
+  TestClient::json($response)['name'];   // "Lamp"
+  ```
+
+  Also `get()`, `delete()`, `post()` (form fields), `putJson()`, `patchJson()`,
+  `request()`, `withHeader()`, `withCookie()`. It is immutable: use the
+  returned client. `Response::getCookies()` lists the cookies a response sets.
 - Test doubles shipped with the framework: `ArrayCache`, `ArraySession`,
   `NullLogger`.
 - Authenticated requests: bind a stub middleware, or set
@@ -1652,7 +1680,7 @@ Resulting behaviour, with no further code:
 | Extra or missing keys in the params array | PDO "invalid parameter number" | One value per placeholder — build params explicitly |
 | `LIMIT`/`OFFSET` in SQL passed to `Paginator` | SQL error | Leave them out; include `ORDER BY` |
 | SQL built with string interpolation of input | SQL injection | `:named` placeholders |
-| `$request->ip()` behind a load balancer | Proxy's address | Read your proxy's header in a `keyResolver` / middleware you control |
+| `$request->ip()` behind a load balancer | Proxy's address | Set `app.trustedProxies` |
 | `new RedirectResponse($request->query('next'))` | Open redirect | `RedirectResponse::local(...)` |
 | `Utilities::kill()`, `SafeRedirect`, `OAuthClient` instance methods | Deprecated, removed in 5.0 | `RedirectResponse::isLocalPath()`; a debugger |
 | Listener registered for a base event class | Never called | Listen on the concrete class |
@@ -1684,9 +1712,10 @@ Resulting behaviour, with no further code:
 | `Melodic\Security` | `SecurityServiceProvider`, `ApiAuthenticationMiddleware`, `WebAuthenticationMiddleware`, `OptionalWebAuthMiddleware`, `AuthCallbackMiddleware`, `AuthorizationMiddleware`, `CsrfMiddleware`, `UserContextInterface`, `User`, `LocalAuthenticatorInterface`, `SecurityException`, `RefreshTokenService`, `RefreshTokenRepositoryInterface`, `RefreshTokenCookieHelper`, `RefreshTokenMiddleware` |
 | `Melodic\Cache` | `CacheInterface`, `CacheServiceProvider`, `FileCache`, `ArrayCache`, `Psr16CacheAdapter` |
 | `Melodic\Session` | `SessionInterface`, `SessionServiceProvider`, `NativeSession`, `ArraySession` |
-| `Melodic\Log` | `LoggerInterface`, `LoggingServiceProvider`, `FileLogger`, `NullLogger`, `LogLevel`, `PsrLoggerAdapter` |
+| `Melodic\Log` | `LoggerInterface`, `LoggingServiceProvider`, `FileLogger`, `ErrorLogLogger`, `NullLogger`, `LogLevel`, `PsrLoggerAdapter` |
 | `Melodic\Event` | `EventDispatcherInterface`, `EventServiceProvider`, `Event` |
 | `Melodic\Error` | `ExceptionHandler` |
+| `Melodic\Testing` | `TestClient` |
 | `Melodic\Console` | `Console`, `Command`, `RouteListCommand`, `CacheClearCommand`, `MigrateCommand`, `MigrateRollbackCommand`, `MigrateStatusCommand`, `MakeMigrationCommand` |
 
 **Dependencies:** `firebase/php-jwt`, `psr/container`; PHP 8.2+ with PDO.
@@ -1695,7 +1724,8 @@ Optional: `ext-mbstring` (character- rather than byte-accurate
 `psr/simple-cache` (for `Psr16CacheAdapter`).
 
 **Upgrading:** `CHANGELOG.md`, `MIGRATION-3.0.md` and `MIGRATION-4.0.md` sit
-next to this file in the package. 4.1 is backwards compatible with 4.0.
+next to this file in the package. 4.1 and 4.2 are
+backwards compatible with 4.0; read the changelog's "Behavior changes".
 
 **Topic guides** (in the repository; not shipped in the Composer package):
 <https://github.com/MelodicDevelopment/melodic-php/tree/main/docs>

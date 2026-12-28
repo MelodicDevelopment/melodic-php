@@ -9,6 +9,10 @@
             <directory>tests</directory>
         </testsuite>
     </testsuites>
+    <php>
+        <!-- Server errors without a bound logger go to PHP's error log. -->
+        <ini name="error_log" value="/dev/null"/>
+    </php>
     <source>
         <include>
             <directory>src</directory>

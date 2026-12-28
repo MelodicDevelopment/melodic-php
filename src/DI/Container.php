@@ -11,12 +11,14 @@ use RuntimeException;
 
 class Container implements ContainerInterface
 {
-    /** @var array<string, array{concrete: string|callable, singleton: bool}> */
+    /** @var array<string, array{concrete: string|callable, singleton: bool, alias?: bool}> */
     private array $bindings = [];
     /** @var array<string, mixed> */
     private array $instances = [];
     /** @var array<string, bool> */
     private array $resolving = [];
+    /** @var array<string, bool> Bound ids being built, to catch cycles that run through factories. */
+    private array $building = [];
     /** @var array<class-string, ReflectionClass<object>> Reflection cache — resolve() runs per request for every unbound class. */
     private array $reflectors = [];
 
@@ -28,7 +30,26 @@ class Container implements ContainerInterface
 
         if (isset($this->bindings[$id])) {
             $binding = $this->bindings[$id];
-            $instance = $this->build($binding['concrete']);
+
+            // Re-entry through a hand-written alias — bind(Interface, Impl) plus
+            // bind(Impl, fn($c) => $c->get(Interface)) — is not a cycle:
+            // build() then auto-wires Impl directly.
+            $concrete = $binding['concrete'];
+            $viaAlias = is_string($concrete) && $concrete !== $id && isset($this->building[$concrete]);
+
+            if (isset($this->building[$id]) && !$viaAlias) {
+                throw new CircularDependencyException(
+                    'Circular dependency detected: ' . implode(' -> ', [...array_keys($this->building), $id])
+                );
+            }
+
+            $this->building[$id] = true;
+
+            try {
+                $instance = $this->build($concrete, $id);
+            } finally {
+                unset($this->building[$id]);
+            }
 
             if ($binding['singleton']) {
                 $this->instances[$id] = $instance;
@@ -89,6 +110,7 @@ class Container implements ContainerInterface
             $this->bindings[$concrete] = [
                 'concrete' => fn(ContainerInterface $c) => $c->get($abstract),
                 'singleton' => false,
+                'alias' => true,
             ];
 
             unset($this->instances[$concrete]);
@@ -100,10 +122,22 @@ class Container implements ContainerInterface
         $this->instances[$abstract] = $instance;
     }
 
-    private function build(string|callable $concrete): mixed
+    private function build(string|callable $concrete, string $id): mixed
     {
-        if (is_callable($concrete)) {
+        // class_exists first: a class may share its name with a function.
+        if (!is_string($concrete) || (!class_exists($concrete) && is_callable($concrete))) {
             return $concrete($this);
+        }
+
+        // bind(Interface, Impl) goes through Impl's own registration when it
+        // has one (a factory, a shared instance). The automatic alias that
+        // singleton() creates points back here, so it does not count.
+        if ($concrete !== $id
+            && $this->isBound($concrete)
+            && !isset($this->building[$concrete])
+            && !($this->bindings[$concrete]['alias'] ?? false)
+        ) {
+            return $this->get($concrete);
         }
 
         return $this->resolve($concrete);

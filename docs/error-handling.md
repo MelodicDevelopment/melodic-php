@@ -12,7 +12,7 @@ The `ExceptionHandler` is wired up by `Application`, which wraps the entire midd
 
 Either way the exception is logged via `LoggerInterface` with the status of the response actually returned, and the response then picks up the headers of any [response decorators](#headers-on-error-responses) (CORS, security headers).
 
-The handler is created with `app.debug` from configuration and with the `LoggerInterface` bound in the container (or a `NullLogger` when none is bound). `Application` registers it as a container singleton when the application boots, **before** service providers' `boot()` methods run.
+The handler is created with `app.debug` from configuration and with the `LoggerInterface` bound in the container (or an `ErrorLogLogger` when none is bound). `Application` registers it as a container singleton when the application boots, **before** service providers' `boot()` methods run.
 
 `Application::handle(Request $request): Response` (since 4.1) runs a request through the same pipeline and returns the response — including error responses — without sending it, which is convenient in tests. `run()` is `handle()` plus capturing the request and sending the response.
 
@@ -32,6 +32,8 @@ A request with an HTTP method the framework does not model (`PROPFIND`, `TRACE`,
 | `Melodic\Validation\ValidationException` | 400 |
 | `Melodic\Data\ModelBindingException` | 400 |
 | Any other `Throwable` | 500 |
+
+A response that cannot be encoded as JSON (malformed UTF-8 from a database, `INF`) is a 500: `JsonResponse` throws a `RuntimeException`, not a `JsonException` (since 4.2).
 
 The first matching row wins. Things the framework itself throws:
 
@@ -143,7 +145,7 @@ Every exception that reaches the handler is logged. The level follows the status
 - **5xx errors** → `error` level: `Server error: GET /path [500]`, followed by the exception class, message, location, and stack trace
 - **4xx errors** → `warning` level: a single line, `Client error: GET /path [404]` followed by the exception class and message. There is no stack trace unless debug mode is on, so routine 404s do not flood the log (since 4.1; earlier versions logged the full trace).
 
-Logging goes to the `LoggerInterface` bound in the container. **If none is bound, nothing is logged** (a `NullLogger` is used) — register `LoggingServiceProvider` or your own binding. See [Logging](logging.md) for configuration.
+Logging goes to the `LoggerInterface` bound in the container. If none is bound, 5xx errors go to PHP's `error_log()` and 4xx errors are not logged — register `LoggingServiceProvider` or your own binding. See [Logging](logging.md) for configuration.
 
 ### PHP warnings and notices
 

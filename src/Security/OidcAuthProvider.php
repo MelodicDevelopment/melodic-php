@@ -90,7 +90,7 @@ class OidcAuthProvider implements AuthProviderInterface
             throw new SecurityException(OAuthClient::callbackErrorMessage(is_string($error) ? $error : ''));
         }
 
-        if ($code === null || $state === null) {
+        if (!is_string($code) || !is_string($state)) {
             throw new SecurityException('Missing authorization code or state parameter.');
         }
 
@@ -102,7 +102,7 @@ class OidcAuthProvider implements AuthProviderInterface
         $session->remove("melodic_oauth_verifier_{$this->config->name}");
         $session->remove("melodic_oauth_nonce_{$this->config->name}");
 
-        if ($savedState === null || !hash_equals((string) $savedState, (string) $state)) {
+        if ($savedState === null || !hash_equals((string) $savedState, $state)) {
             throw new SecurityException('Invalid OAuth state parameter.');
         }
 
@@ -110,7 +110,7 @@ class OidcAuthProvider implements AuthProviderInterface
             throw new SecurityException('Missing PKCE code verifier.');
         }
 
-        $tokenResponse = $this->exchangeCode((string) $code, (string) $codeVerifier);
+        $tokenResponse = $this->exchangeCode($code, (string) $codeVerifier);
 
         // Only the id_token is acceptable here: it is what validateToken()'s
         // issuer/audience/nonce checks are specified against. An access_token
@@ -153,10 +153,16 @@ class OidcAuthProvider implements AuthProviderInterface
             // The token names a signing key the cached set does not have:
             // the provider has most likely rotated its keys. Refetch once
             // (throttled inside getJwks) instead of rejecting every token
-            // until the cache expires.
+            // until the cache expires. Only for tokens that claim to come from
+            // this provider: with several providers configured, each one is
+            // offered the others' tokens.
             $keyId = self::peekKeyId($token);
 
-            if ($keyId !== null && !self::jwksHasKey($jwks, $keyId)) {
+            if (
+                $keyId !== null
+                && !self::jwksHasKey($jwks, $keyId)
+                && JwtValidator::peekIssuer($token) === $this->oidcProvider->getIssuer()
+            ) {
                 try {
                     $jwks = $this->oidcProvider->refreshJwks();
                 } catch (SecurityException) {
@@ -171,7 +177,7 @@ class OidcAuthProvider implements AuthProviderInterface
             // against the key.
             $keys = JWK::parseKeySet($jwks, $this->config->signingAlg);
             $claims = (array) JWT::decode($token, $keys);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             throw new SecurityException('Invalid token: ' . $e->getMessage(), 0, $e);
         }
 

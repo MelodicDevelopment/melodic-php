@@ -31,7 +31,7 @@ class ApiAuthenticationMiddleware implements MiddlewareInterface
         $token = $request->bearerToken();
 
         if ($token === null) {
-            return new JsonResponse(['error' => 'Authentication required.'], 401);
+            return new JsonResponse(['error' => 'Authentication required.'], 401, ['WWW-Authenticate' => 'Bearer']);
         }
 
         try {
@@ -43,7 +43,7 @@ class ApiAuthenticationMiddleware implements MiddlewareInterface
             // Return a generic message — the underlying reason (bad audience,
             // expired token, malformed JWT, ...) is internal detail a client
             // must not see. Let the validator/logging layer record specifics.
-            return new JsonResponse(['error' => 'Authentication failed.'], 401);
+            return new JsonResponse(['error' => 'Authentication failed.'], 401, ['WWW-Authenticate' => 'Bearer error="invalid_token"']);
         }
 
         $request = $request->withAttribute('userContext', $userContext);

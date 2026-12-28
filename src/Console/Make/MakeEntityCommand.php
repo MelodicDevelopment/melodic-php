@@ -18,12 +18,19 @@ class MakeEntityCommand extends Command
         $name = $args[0] ?? null;
 
         if ($name === null) {
-            $this->error('Usage: make:entity <EntityName>');
+            $this->error('Usage: make:entity <EntityName> [field:type ...]  (e.g. make:entity Product name:string price:float \'soldAt:datetime?\')');
             return 1;
         }
 
         if (!Stub::isValidIdentifier($name)) {
             $this->error("Invalid entity name '{$name}': use letters and digits only (e.g. BlogPost).");
+            return 1;
+        }
+
+        try {
+            $fields = EntityFields::parse(array_slice($args, 1));
+        } catch (\InvalidArgumentException $e) {
+            $this->error($e->getMessage());
             return 1;
         }
 
@@ -55,7 +62,8 @@ class MakeEntityCommand extends Command
 
         // Use the first PSR-4 namespace
         $namespace = rtrim(array_key_first($psr4), '\\');
-        $srcDir = rtrim($psr4[array_key_first($psr4)], '/');
+        // A PSR-4 prefix may map to one directory or a list of them.
+        $srcDir = rtrim((string) current((array) $psr4[array_key_first($psr4)]), '/');
         $baseDir = getcwd() . '/' . $srcDir;
 
         $replacements = [
@@ -79,6 +87,20 @@ class MakeEntityCommand extends Command
             "{$baseDir}/Services/{$entity}Service.php" => self::SERVICE_STUB,
             "{$baseDir}/Controllers/{$entity}Controller.php" => self::CONTROLLER_STUB,
         ];
+
+        // With fields, the write side is complete instead of a skeleton.
+        if (!$fields->isEmpty()) {
+            $replacements += $fields->replacements();
+            $files = array_merge($files, [
+                "{$baseDir}/DTO/{$entity}Model.php" => self::FIELDS_MODEL_STUB,
+                "{$baseDir}/DTO/Create{$entity}Request.php" => self::CREATE_REQUEST_STUB,
+                "{$baseDir}/DTO/Update{$entity}Request.php" => self::UPDATE_REQUEST_STUB,
+                "{$baseDir}/Data/{$entity}/Commands/Create{$entity}Command.php" => self::FIELDS_CREATE_COMMAND_STUB,
+                "{$baseDir}/Data/{$entity}/Commands/Update{$entity}Command.php" => self::FIELDS_UPDATE_COMMAND_STUB,
+                "{$baseDir}/Services/{$entity}Service.php" => self::fieldsServiceStub(),
+                "{$baseDir}/Controllers/{$entity}Controller.php" => self::FIELDS_CONTROLLER_STUB,
+            ]);
+        }
 
         $created = 0;
         $skipped = 0;
@@ -116,6 +138,191 @@ class MakeEntityCommand extends Command
 
         return 0;
     }
+
+    /** The plain service stub with the write methods taking request DTOs. */
+    private static function fieldsServiceStub(): string
+    {
+        return strtr(self::SERVICE_STUB, [
+            "use {namespace}\\DTO\\{entity}Model;" =>
+                "use {namespace}\\DTO\\Create{entity}Request;\nuse {namespace}\\DTO\\{entity}Model;\nuse {namespace}\\DTO\\Update{entity}Request;",
+            'create(): int' => 'create(Create{entity}Request $request): int',
+            '(new Create{entity}Command())' => '(new Create{entity}Command($request))',
+            'update(int $id): int' => 'update(int $id, Update{entity}Request $request): int',
+            '        return (new Update{entity}Command($id))->execute($this->context);' =>
+                "        \$changes = \$request->toUpdateArray();\n\n"
+                . "        return \$changes === [] ? 0 : (new Update{entity}Command(\$id, \$changes))->execute(\$this->context);",
+        ]);
+    }
+
+    private const FIELDS_MODEL_STUB = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace {namespace}\DTO;
+
+use Melodic\Data\Model;
+
+class {entity}Model extends Model
+{
+    public int $id;
+{modelProperties}
+}
+PHP;
+
+    private const CREATE_REQUEST_STUB = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace {namespace}\DTO;
+
+use Melodic\Data\Model;
+use Melodic\Validation\Rules\Required;
+
+class Create{entity}Request extends Model
+{
+{createProperties}
+}
+PHP;
+
+    private const UPDATE_REQUEST_STUB = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace {namespace}\DTO;
+
+use Melodic\Data\Model;
+
+/** Partial update: only the fields present in the request are changed. */
+class Update{entity}Request extends Model
+{
+{updateProperties}
+}
+PHP;
+
+    private const FIELDS_CREATE_COMMAND_STUB = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace {namespace}\Data\{entity}\Commands;
+
+use Melodic\Data\CommandInterface;
+use Melodic\Data\DbContextInterface;
+use {namespace}\DTO\Create{entity}Request;
+
+class Create{entity}Command implements CommandInterface
+{
+    private readonly string $sql;
+
+    public function __construct(
+        private readonly Create{entity}Request $request,
+    ) {
+        $this->sql = "INSERT INTO {table} ({columns}) VALUES ({placeholders})";
+    }
+
+    public function getSql(): string
+    {
+        return $this->sql;
+    }
+
+    public function execute(DbContextInterface $context): int
+    {
+        return $context->command($this->sql, [
+{insertParams}
+        ]);
+    }
+}
+PHP;
+
+    private const FIELDS_UPDATE_COMMAND_STUB = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace {namespace}\Data\{entity}\Commands;
+
+use Melodic\Data\CommandInterface;
+use Melodic\Data\DbContextInterface;
+
+class Update{entity}Command implements CommandInterface
+{
+    private readonly string $sql;
+
+    /** @param array<string, mixed> $changes From Update{entity}Request::toUpdateArray(); must not be empty. */
+    public function __construct(
+        private readonly int $id,
+        private readonly array $changes,
+    ) {
+        $assignments = array_map(fn(string $column) => "{$column} = :{$column}", array_keys($this->changes));
+        $this->sql = 'UPDATE {table} SET ' . implode(', ', $assignments) . ' WHERE id = :id';
+    }
+
+    public function getSql(): string
+    {
+        return $this->sql;
+    }
+
+    public function execute(DbContextInterface $context): int
+    {
+        return $context->command($this->sql, $this->changes + ['id' => $this->id]);
+    }
+}
+PHP;
+
+    private const FIELDS_CONTROLLER_STUB = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace {namespace}\Controllers;
+
+use Melodic\Controller\ApiController;
+use Melodic\Http\JsonResponse;
+use Melodic\Http\Response;
+use {namespace}\DTO\Create{entity}Request;
+use {namespace}\DTO\Update{entity}Request;
+use {namespace}\Services\{entity}Service;
+
+class {entity}Controller extends ApiController
+{
+    public function __construct(
+        private readonly {entity}Service ${variable}Service,
+    ) {}
+
+    public function index(): JsonResponse
+    {
+        return $this->json($this->{variable}Service->getAll());
+    }
+
+    public function show(int $id): JsonResponse
+    {
+        $model = $this->{variable}Service->getById($id);
+
+        return $model !== null ? $this->json($model) : $this->notFound();
+    }
+
+    public function store(Create{entity}Request $request): JsonResponse
+    {
+        return $this->created($this->{variable}Service->getById($this->{variable}Service->create($request)));
+    }
+
+    public function update(int $id, Update{entity}Request $request): JsonResponse
+    {
+        $this->{variable}Service->update($id, $request);
+        $model = $this->{variable}Service->getById($id);
+
+        return $model !== null ? $this->json($model) : $this->notFound();
+    }
+
+    public function destroy(int $id): Response
+    {
+        return $this->{variable}Service->delete($id) > 0 ? $this->noContent() : $this->notFound();
+    }
+}
+PHP;
 
     private const MODEL_STUB = <<<'PHP'
 <?php

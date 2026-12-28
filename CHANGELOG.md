@@ -4,6 +4,67 @@ All notable changes to the Melodic PHP framework are documented here. The format
 is based on [Keep a Changelog](https://keepachangelog.com/), and this project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [4.2.0] — Review fixes, trusted proxies, test client
+
+No API was removed. Read "Behavior changes" before upgrading.
+
+### Behavior changes
+
+- **Model binding sets only public instance properties.** `protected`,
+  `private` and `static` ones were bound too (mass assignment). A DTO that
+  relied on it must make the property public.
+- **External login failures show a generic message**; the reason, which could
+  contain internal URLs, is logged instead. Local login messages are unchanged.
+- **Server errors go to PHP's error log when no logger is bound.** Bind a
+  `NullLogger` for the old silence.
+- **`bind(Interface, Impl)` uses `Impl`'s own registration** if it has one.
+- **`JsonResponse` throws `RuntimeException`** (500) instead of `JsonException`
+  (400) for data that cannot be encoded.
+- `OptionalWebAuthMiddleware` honors `auth.web.enabled: false`.
+- `migrate:rollback` goes by time applied instead of by file name.
+- A view section left open throws instead of losing output.
+- `make:project` writes `debug: false` to `config.json` and `config.qa.json`,
+  and `debug: true` to a gitignored `config.dev.json`.
+
+### Added
+
+- `app.trustedProxies` / `Request::withTrustedProxies()`: `ip()` and
+  `isSecure()` honor `X-Forwarded-For` / `-Proto` from listed proxies.
+- `Melodic\Testing\TestClient`, `Response::getCookies()`.
+- `make:entity Product name:string 'price:float?'` generates request DTOs and
+  complete SQL.
+- `FileCache::prune()`, also run occasionally by `set()`.
+- `ErrorLogLogger`; `WWW-Authenticate` on API 401s; `application/*+json`
+  request bodies; an optional `$flags` argument on `JsonResponse`.
+- PHP 8.5 support (tested in CI).
+
+### Fixed
+
+- **A numeric header name (`123: x`) crashed any request** with a fatal error.
+- A malformed JWT (`iss` not a string, `alg` an array) is a 401, not a 500.
+- Local login accepts only `POST`; a `PUT` with a JSON body skipped the CSRF check.
+- An action parameter typed `Request` receives the current request.
+- An exception message can no longer forge a log entry; previous exceptions
+  are logged.
+- An exception message with invalid UTF-8 no longer breaks the error response.
+- `transaction()` keeps the original exception when the rollback fails.
+- Provider `boot()` failures are written to the error log.
+- `Authorization` is found behind Apache rewrites.
+- OAuth requests carrying credentials do not follow redirects.
+- Only `GET` pages are remembered as the post-login target.
+- Overflowing integer route parameters are a 400 instead of being clamped.
+- A class- or enum-typed action parameter falls back to its default value.
+- Dependency cycles through factories are reported instead of exhausting memory.
+- `withHeader()` replaces case-insensitively; `e()` keeps text containing
+  invalid UTF-8; `#[Uuid]` rejects a trailing newline; console tables align
+  multibyte text; `Staff` pluralizes to `Staffs`; scaffolded CORS allows `PATCH`.
+
+### Performance
+
+- Routes are rejected by literal prefix before a regex is compiled (about 5×
+  faster matching with 300 routes); row hydration caches property types.
+- A token from another issuer no longer makes an OIDC provider refetch its keys.
+
 ## [4.1.1] — CORS exposed headers
 
 Backwards compatible with 4.1.0.

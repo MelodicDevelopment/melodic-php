@@ -70,7 +70,7 @@ class ViewEngine
      */
     public function e(?string $value): string
     {
-        return htmlspecialchars($value ?? '', ENT_QUOTES, 'UTF-8');
+        return htmlspecialchars($value ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     /** @param array<string, mixed> $data */
@@ -153,6 +153,12 @@ class ViewEngine
 
                 include $__melodicTemplate;
             })($path, $data);
+
+            if ($this->currentSection !== null) {
+                throw new RuntimeException(
+                    "Section '{$this->currentSection}' was not closed with endSection() in {$path}."
+                );
+            }
 
             return (string) ob_get_clean();
         } catch (\Throwable $e) {

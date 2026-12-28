@@ -89,11 +89,16 @@ class FileLogger implements LoggerInterface
         $entry = "[{$timestamp}] {$levelName}: {$interpolated}";
 
         if (isset($context['exception']) && $context['exception'] instanceof \Throwable) {
-            $e = $context['exception'];
-            $entry .= "\n  Exception: " . get_class($e);
-            $entry .= "\n  Message: {$e->getMessage()}";
-            $entry .= "\n  At: {$e->getFile()}:{$e->getLine()}";
-            $entry .= "\n  Trace:\n    " . str_replace("\n", "\n    ", $e->getTraceAsString());
+            for ($e = $context['exception'], $label = 'Exception'; $e !== null; $e = $e->getPrevious(), $label = 'Caused by') {
+                // Continuation lines are indented, so a newline in a message
+                // cannot start what looks like a new entry.
+                $message = str_replace("\n", "\n    ", str_replace(["\r\n", "\r"], "\n", $e->getMessage()));
+
+                $entry .= "\n  {$label}: " . get_class($e);
+                $entry .= "\n  Message: {$message}";
+                $entry .= "\n  At: {$e->getFile()}:{$e->getLine()}";
+                $entry .= "\n  Trace:\n    " . str_replace("\n", "\n    ", $e->getTraceAsString());
+            }
         }
 
         return $entry . "\n";
@@ -152,7 +157,7 @@ class FileLogger implements LoggerInterface
         }
     }
 
-    private function write(string $entry): void
+    protected function write(string $entry): void
     {
         try {
             // Logs routinely carry internal detail (paths, exception traces),

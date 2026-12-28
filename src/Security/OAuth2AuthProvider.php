@@ -72,7 +72,7 @@ class OAuth2AuthProvider implements AuthProviderInterface
             throw new SecurityException(OAuthClient::callbackErrorMessage(is_string($error) ? $error : ''));
         }
 
-        if ($code === null || $state === null) {
+        if (!is_string($code) || !is_string($state)) {
             throw new SecurityException('Missing authorization code or state parameter.');
         }
 
@@ -82,7 +82,7 @@ class OAuth2AuthProvider implements AuthProviderInterface
         $session->remove("melodic_oauth_state_{$this->config->name}");
         $session->remove("melodic_oauth_verifier_{$this->config->name}");
 
-        if ($savedState === null || !hash_equals((string) $savedState, (string) $state)) {
+        if ($savedState === null || !hash_equals((string) $savedState, $state)) {
             throw new SecurityException('Invalid OAuth state parameter.');
         }
 
@@ -90,7 +90,7 @@ class OAuth2AuthProvider implements AuthProviderInterface
             throw new SecurityException('Missing PKCE code verifier.');
         }
 
-        $accessToken = $this->exchangeCode((string) $code, (string) $codeVerifier);
+        $accessToken = $this->exchangeCode($code, (string) $codeVerifier);
         $rawClaims = $this->fetchUserInfo($accessToken);
         $claims = $this->claimMapper->map($rawClaims);
         $claims['provider'] = $this->config->name;

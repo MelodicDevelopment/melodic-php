@@ -111,8 +111,9 @@ class Stub
             return substr($word, 0, -1) . 'ies';
         }
 
-        // Words ending in 'f' or 'fe' → replace with 'ves'
-        if (preg_match('/fe?$/i', $word)) {
+        // Only these f-words take 'ves' (leaf, knife, shelf, ...); most do not
+        // (staff, chef, tariff, roof).
+        if (preg_match('/(?:leaf|loaf|thief|wolf|alf|elf|knife|wife|life)$/i', $word)) {
             return preg_replace('/fe?$/i', 'ves', $word) ?? $word . 's';
         }
 

@@ -12,9 +12,7 @@ class JsonBodyParserMiddleware implements MiddlewareInterface
 {
     public function process(Request $request, RequestHandlerInterface $handler): Response
     {
-        $contentType = $request->header('Content-Type');
-
-        if ($contentType !== null && str_contains(strtolower($contentType), 'application/json')) {
+        if ($request->isJson()) {
             $rawBody = $request->rawBody();
 
             if ($rawBody !== '') {

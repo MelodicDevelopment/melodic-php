@@ -189,7 +189,7 @@ Without a `claimMap` the claims are used exactly as issued, so entitlements must
 7. Framework takes the `id_token` from the token response and validates it: signature against Okta's JWKS keys, `exp` present and not expired, `iss` equal to the issuer in the discovery document, `aud`, and `nonce` equal to the one sent in step 3
 8. The `id_token` is stored in the `melodic_auth` cookie, user is redirected to the page they originally requested (or `postLoginRedirect`)
 
-If any step fails, the user is redirected back to the login page with the error shown.
+If any step fails, the user is redirected back to the login page with a generic error; the reason is logged.
 
 ### Validation Rules
 
@@ -784,7 +784,7 @@ A `SecurityException` that reaches the framework's exception handler becomes a *
 
 Error responses produced by the exception handler still carry the headers of global `CorsMiddleware` and `SecurityHeadersMiddleware`, so a cross-origin API client can read the 401.
 
-The exception is the login flow itself: when a provider callback fails, the user is redirected to `{loginPath}?error=1` and the failure message is displayed on the login page. The message is kept in the session, never in the URL — the `error` query parameter is only a flag, and a link carrying its own `error` text shows a generic `Sign-in failed. Please try again.` (Before 4.1 the message itself travelled in the `error` parameter.) The same holds for an identity provider's callback: of `?error=…&error_description=…` only a standard OAuth error code is shown (`Sign-in failed (access_denied). Please try again.`); the description is never displayed. A custom login renderer still receives the message text.
+The exception is the login flow itself: when a provider callback fails, the user is redirected to `{loginPath}?error=1` and a message is displayed on the login page: the authenticator's own message for a local login, and only a generic one for an external provider (since 4.2). The real reason is logged as `Login via {provider} failed: {reason}` when a logger is bound. The message is kept in the session, never in the URL — the `error` query parameter is only a flag, and a link carrying its own `error` text shows a generic `Sign-in failed. Please try again.` (Before 4.1 the message itself travelled in the `error` parameter.) The same holds for an identity provider's callback: of `?error=…&error_description=…` only a standard OAuth error code is shown (`Sign-in failed (access_denied). Please try again.`); the description is never displayed. A custom login renderer still receives the message text.
 
 ---
 

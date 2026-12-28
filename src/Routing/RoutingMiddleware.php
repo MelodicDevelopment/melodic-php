@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Melodic\Routing;
 
+use Melodic\Data\IntegerParser;
 use Melodic\Data\Model;
 use Melodic\Data\ModelBindingException;
+use Melodic\DI\CircularDependencyException;
 use Melodic\DI\Container;
+use Melodic\DI\ContainerException;
 use Melodic\Http\Exception\MethodNotAllowedException;
 use Melodic\Http\JsonResponse;
 use Melodic\Http\Request;
@@ -99,7 +102,7 @@ class RoutingMiddleware implements MiddlewareInterface
                         {
                             // A non-numeric id for `show(int $id)` is a client
                             // error (400), not an uncaught TypeError (500).
-                            return new JsonResponse([$e->field => [$e->getMessage()]], 400);
+                            return new JsonResponse([$e->field => [$e->getMessage()]], 400, flags: JSON_INVALID_UTF8_SUBSTITUTE);
                         }
 
                         continue;
@@ -149,7 +152,7 @@ class RoutingMiddleware implements MiddlewareInterface
                         catch (ModelBindingException $e)
                         {
                             // Malformed/uncoercible input is a client error, not a 500.
-                            return new JsonResponse([$e->field => [$e->getMessage()]], 400);
+                            return new JsonResponse([$e->field => [$e->getMessage()]], 400, flags: JSON_INVALID_UTF8_SUBSTITUTE);
                         }
 
                         /** @var Validator $validator */
@@ -158,16 +161,37 @@ class RoutingMiddleware implements MiddlewareInterface
 
                         if (!$result->isValid)
                         {
-                            return new JsonResponse($result->errors, 400);
+                            return new JsonResponse($result->errors, 400, flags: JSON_INVALID_UTF8_SUBSTITUTE);
                         }
 
                         $args[] = $model;
                         continue;
                     }
 
+                    // The request being handled, not a new one auto-wired from
+                    // the superglobals.
+                    if ($request instanceof $className)
+                    {
+                        $args[] = $request;
+                        continue;
+                    }
+
                     // Any other class → resolve it from the container so services
-                    // can be injected straight into controller actions.
-                    $args[] = $this->container->get($className);
+                    // can be injected straight into controller actions. As with
+                    // constructor injection, a default covers "cannot be resolved".
+                    try
+                    {
+                        $args[] = $this->container->get($className);
+                    }
+                    catch (ContainerException $e)
+                    {
+                        if ($e instanceof CircularDependencyException || !$param->isDefaultValueAvailable())
+                        {
+                            throw $e;
+                        }
+
+                        $args[] = $param->getDefaultValue();
+                    }
                 }
 
                 return $args;
@@ -196,9 +220,8 @@ class RoutingMiddleware implements MiddlewareInterface
                 $name = $param->getName();
 
                 return match ($type->getName()) {
-                    'int' => preg_match('/^-?\d+$/', $value) === 1
-                        ? (int) $value
-                        : throw new ModelBindingException($name, "Route parameter '{$name}' must be an integer."),
+                    'int' => IntegerParser::parse($value)
+                        ?? throw new ModelBindingException($name, "Route parameter '{$name}' must be an integer."),
                     'float' => is_numeric($value)
                         ? (float) $value
                         : throw new ModelBindingException($name, "Route parameter '{$name}' must be a number."),
@@ -220,7 +243,7 @@ class RoutingMiddleware implements MiddlewareInterface
 
                 $backingType = (string) (new \ReflectionEnum($class))->getBackingType();
                 $case = $backingType === 'int'
-                    ? (preg_match('/^-?\d+$/', $value) === 1 ? $class::tryFrom((int) $value) : null)
+                    ? (($int = IntegerParser::parse($value)) !== null ? $class::tryFrom($int) : null)
                     : $class::tryFrom($value);
 
                 return $case

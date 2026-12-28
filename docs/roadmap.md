@@ -1,6 +1,6 @@
 # Melodic PHP Framework — Feature Roadmap
 
-What has shipped, and what is still open, as of **4.1.0**. Items are grouped by
+What has shipped, and what is still open, as of **4.2.0**. Items are grouped by
 status and then by impact. See [`CHANGELOG.md`](../CHANGELOG.md) for the detail
 behind each shipped item.
 
@@ -24,27 +24,18 @@ behind each shipped item.
 | Environment placeholders in config (`${VAR}`, `${VAR:-default}`) | 4.1 | [configuration.md](configuration.md) |
 | PSR interop — PSR-11 container, PSR-3 and PSR-16 adapters | 4.1 | [`CHANGELOG.md`](../CHANGELOG.md) |
 | Lists of models in request bodies — `#[ListOf(X::class)]`, hydrated and validated with indexed keys | 4.1 | [validation.md](validation.md) |
+| Trusted proxies — `app.trustedProxies` for `ip()` / `isSecure()` | 4.2 | [configuration.md](configuration.md) |
+| `make:entity` field definitions — request DTOs and real SQL | 4.2 | [console.md](console.md) |
+| Test client — `Melodic\Testing\TestClient` | 4.2 | [`MELODIC_PHP.md`](../MELODIC_PHP.md#15-testing) |
 | CORS / security headers on error responses — `ResponseDecoratorInterface` | 4.1 | [error-handling.md](error-handling.md) |
 
 ---
 
 ## Open — higher priority
 
-### Trusted-proxy support
-
-`Request::ip()`, `isSecure()` and `host()` deliberately ignore forwarded
-headers. Behind a load balancer the application must read them itself.
-
-- Configurable trusted proxy list
-- `X-Forwarded-For` / `-Proto` / `-Host` honoured only from trusted peers
-
 ### First-party test utilities
 
-`Application::handle()` and the `ArrayCache` / `ArraySession` / `NullLogger`
-doubles exist; convenience on top of them does not.
-
-- `TestCase` base class that boots the application
-- Request builder (`get()`, `postJson()`, `actingAs()`) and response assertions
+- Response assertions on top of `TestClient`
 - Database seeding helpers
 
 ---
@@ -55,8 +46,6 @@ doubles exist; convenience on top of them does not.
 
 - `make:controller`, `make:service`, `make:query`, `make:command`,
   `make:middleware`
-- `make:entity` options for fields, so generated commands contain real SQL
-  and controllers take request DTOs
 - `serve` command wrapping PHP's built-in server
 
 ### Auth

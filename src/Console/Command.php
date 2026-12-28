@@ -89,7 +89,7 @@ abstract class Command implements CommandInterface
 
         foreach ($widths as $i => $width) {
             $cell = $cells[$i] ?? '';
-            $line .= ' ' . str_pad($cell, $width) . ' |';
+            $line .= ' ' . $cell . str_repeat(' ', max(0, $width - self::length($cell))) . ' |';
         }
 
         return $line;

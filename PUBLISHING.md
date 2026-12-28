@@ -113,7 +113,7 @@ The framework version is tracked in `src/Framework.php`:
 ```php
 class Framework
 {
-    public const VERSION = '4.1.0';
+    public const VERSION = '4.2.0';
 }
 ```
 
@@ -139,12 +139,12 @@ composer test && composer analyse
 
 # 4. Commit
 git add -A
-git commit -m "chore: release v4.1.0"
+git commit -m "chore: release v4.2.0"
 git push
 
 # 5. Tag and push (version must match Framework::VERSION)
-git tag v4.1.0
-git push origin v4.1.0
+git tag v4.2.0
+git push origin v4.2.0
 ```
 
 That's it. Packagist picks up the new tag and users get it on their next `composer update`.
@@ -189,5 +189,5 @@ install time belongs in `MELODIC_PHP.md`, not only in `docs/`.
 | List tags | `git tag -l` |
 | Delete a tag (local + remote) | `git tag -d v1.0.0 && git push origin :refs/tags/v1.0.0` |
 | Install from Packagist | `composer require melodicdev/framework` |
-| Install specific version | `composer require melodicdev/framework:^4.1` |
+| Install specific version | `composer require melodicdev/framework:^4.2` |
 | Install dev branch (no tag) | `composer require melodicdev/framework:dev-main` |

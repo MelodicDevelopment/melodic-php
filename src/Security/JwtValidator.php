@@ -18,7 +18,7 @@ class JwtValidator
     /** @return array<string, mixed> */
     public function validate(string $token): array
     {
-        $issuer = $this->peekIssuer($token);
+        $issuer = self::peekIssuer($token);
 
         if ($this->localAuthConfig !== null && $issuer === $this->localAuthConfig->issuer) {
             return $this->validateLocal($token);
@@ -33,7 +33,8 @@ class JwtValidator
         try {
             $key = new Key($this->localAuthConfig->signingKey, $this->localAuthConfig->algorithm);
             $claims = (array) JWT::decode($token, $key);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // Throwable: a crafted header ("alg": []) raises a TypeError.
             throw new SecurityException('Invalid token: ' . $e->getMessage(), 0, $e);
         }
 
@@ -77,7 +78,12 @@ class JwtValidator
         throw $lastException ?? new SecurityException('No OIDC provider could validate the token.');
     }
 
-    private function peekIssuer(string $token): ?string
+    /**
+     * The unverified `iss` claim — only for choosing a validator.
+     *
+     * @internal
+     */
+    public static function peekIssuer(string $token): ?string
     {
         $parts = explode('.', $token);
 
@@ -97,6 +103,8 @@ class JwtValidator
             return null;
         }
 
-        return $decoded['iss'] ?? null;
+        $issuer = $decoded['iss'] ?? null;
+
+        return is_string($issuer) ? $issuer : null;
     }
 }

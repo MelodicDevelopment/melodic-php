@@ -103,7 +103,12 @@ class MakeProjectCommandTest extends TestCase
         // Base config should have app section
         $baseConfig = json_decode(file_get_contents($projectDir . '/config/config.json'), true);
         $this->assertArrayHasKey('app', $baseConfig);
-        $this->assertTrue($baseConfig['app']['debug']);
+        // Debug only in the gitignored local file: a server with APP_ENV unset must not expose traces.
+        $this->assertFalse($baseConfig['app']['debug']);
+        $this->assertContains('PATCH', $baseConfig['cors']['allowedMethods']);
+        $devConfig = json_decode(file_get_contents($projectDir . '/config/config.dev.json'), true);
+        $this->assertTrue($devConfig['app']['debug']);
+        $this->assertStringContainsString('HTTP_AUTHORIZATION', file_get_contents($projectDir . '/public/.htaccess'));
 
         // PD config should have debug off
         $pdConfig = json_decode(file_get_contents($projectDir . '/config/config.pd.json'), true);

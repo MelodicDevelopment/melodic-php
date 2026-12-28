@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Melodic\Security;
 
+use Melodic\Http\HttpMethod;
 use Melodic\Http\Middleware\MiddlewareInterface;
 use Melodic\Http\Middleware\RequestHandlerInterface;
 use Melodic\Http\RedirectResponse;
@@ -50,9 +51,12 @@ class WebAuthenticationMiddleware implements MiddlewareInterface
         // Only remember local paths as the post-login target — a crafted path
         // like "/\evil.com" would otherwise bounce the user off-site after login.
         // The query string is kept so the user lands back on the same page.
+        // Only pages: the redirect after login is a GET, which would answer 405
+        // for the target of a form POST.
         $target = $request->uri();
+        $isPage = in_array($request->method(), [HttpMethod::GET, HttpMethod::HEAD], true);
 
-        if (RedirectResponse::isLocalPath($target)) {
+        if ($isPage && RedirectResponse::isLocalPath($target)) {
             $this->session->set('melodic_redirect_after_login', $target);
         }
 
